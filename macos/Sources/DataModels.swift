@@ -1,0 +1,245 @@
+import Foundation
+import AppKit
+import simd
+
+struct CapitalInfo: Codable, Identifiable {
+    let iso: String
+    let en: String
+    let ko: String
+    let ja: String
+    let cap: String
+    let capKo: String
+    let capJa: String
+    let kind: String
+    let from: Int
+    let noteKo: String?
+    let noteEn: String?
+    let noteJa: String?
+
+    var id: String { iso }
+
+    func countryName(_ lang: AppLang) -> String {
+        switch lang { case .ko: return ko; case .en: return en; case .ja: return ja }
+    }
+    func capitalName(_ lang: AppLang) -> String {
+        switch lang { case .ko: return capKo; case .en: return cap; case .ja: return capJa }
+    }
+    func note(_ lang: AppLang) -> String? {
+        switch lang { case .ko: return noteKo; case .en: return noteEn; case .ja: return noteJa }
+    }
+}
+
+struct DriftFramesFile: Codable {
+    let W: Int
+    let H: Int
+    let max: Int
+    let frames: [[String]]
+}
+
+struct DriftCapitalsFile: Codable {
+    let max: Int
+    let caps: [CapitalInfo]
+    let pos: String
+}
+
+struct PresentGlobeDataFile: Codable {
+    let W: Int
+    let H: Int
+    let c128: [Int]
+    let c64: [Int]
+    let mask128: String
+    let mask64: String
+}
+
+struct FlatMapItem: Identifiable {
+    let id: String
+    let stem: String
+    let ko: String
+    let en: String
+    let ja: String
+    let categoryKo: String
+    let categoryEn: String
+    let categoryJa: String
+
+    func title(_ l: AppLang) -> String {
+        switch l { case .ko: return ko; case .en: return en; case .ja: return ja }
+    }
+    func category(_ l: AppLang) -> String {
+        switch l { case .ko: return categoryKo; case .en: return categoryEn; case .ja: return categoryJa }
+    }
+}
+
+final class GridGlobeDataset {
+    let driftW: Int
+    let driftH: Int
+    let maxT: Int
+    private let rawFrames: [[String]]
+    private var frameCache: [Int: [UInt8]] = [:]
+    private var cacheOrder: [Int] = []
+
+    let capitals: [CapitalInfo]
+    let capMaxT: Int
+    let capPositions: [Int16] // interleaved lat*100, lon*100 for each cap & each Myr
+    let borders: [[[Double]]]
+    let flagsImage: NSImage
+    let flagsCGImage: CGImage
+
+    let globeW: Int
+    let globeH: Int
+    let globeMask128: [UInt8]
+    let globeMask64: [UInt8]
+    let globeSegs128: [Int]
+    let globeSegs64: [Int]
+
+    let dataRootURL: URL
+    let flatMaps: [FlatMapItem] = [
+        FlatMapItem(id: "oe128", stem: "world-outline-continent128-europe-detail", ko: "외곽선 · 대륙 128 + 유럽 세밀", en: "Outline · Continent 128 + Europe Detail", ja: "輪郭線・大陸128＋ヨーロッパ詳細", categoryKo: "혼합 해상도", categoryEn: "Hybrid", categoryJa: "混合解像度"),
+        FlatMapItem(id: "oe64", stem: "world-outline-continent64-europe-detail", ko: "외곽선 · 대륙 64 + 유럽 세밀", en: "Outline · Continent 64 + Europe Detail", ja: "輪郭線・大陸64＋ヨーロッパ詳細", categoryKo: "혼합 해상도", categoryEn: "Hybrid", categoryJa: "混合解像度"),
+        FlatMapItem(id: "oi128", stem: "world-outline-continent128-islands256", ko: "외곽선 · 대륙 128 + 섬 256", en: "Outline · Continent 128 + Islands 256", ja: "輪郭線・大陸128＋島嶼256", categoryKo: "혼합 해상도", categoryEn: "Hybrid", categoryJa: "混合解像度"),
+        FlatMapItem(id: "oi64", stem: "world-outline-continent64-islands256", ko: "외곽선 · 대륙 64 + 섬 256", en: "Outline · Continent 64 + Islands 256", ja: "輪郭線・大陸64＋島嶼256", categoryKo: "혼합 해상도", categoryEn: "Hybrid", categoryJa: "混合解像度"),
+        FlatMapItem(id: "o256", stem: "world-outline-256", ko: "외곽선 · 균일 256", en: "Outline · Uniform 256", ja: "輪郭線・均一256", categoryKo: "외곽선", categoryEn: "Outline", categoryJa: "輪郭線"),
+        FlatMapItem(id: "o128", stem: "world-outline-128", ko: "외곽선 · 균일 128", en: "Outline · Uniform 128", ja: "輪郭線・均一128", categoryKo: "외곽선", categoryEn: "Outline", categoryJa: "輪郭線"),
+        FlatMapItem(id: "r128", stem: "world-rect-map-128", ko: "직사각형 분할 · 128", en: "Rectangles · 128", ja: "矩形分割・128", categoryKo: "사분트리 분할", categoryEn: "Quadtree", categoryJa: "四分木分割"),
+        FlatMapItem(id: "r256", stem: "world-rect-map-256", ko: "직사각형 분할 · 256", en: "Rectangles · 256", ja: "矩形分割・256", categoryKo: "사분트리 분할", categoryEn: "Quadtree", categoryJa: "四分木分割"),
+        FlatMapItem(id: "r512", stem: "world-rect-map-512", ko: "직사각형 분할 · 512", en: "Rectangles · 512", ja: "矩形分割・512", categoryKo: "사분트리 분할", categoryEn: "Quadtree", categoryJa: "四分木分割"),
+        FlatMapItem(id: "r1024", stem: "world-rect-map-1024", ko: "직사각형 분할 · 1024", en: "Rectangles · 1024", ja: "矩形分割・1024", categoryKo: "사분트리 분할", categoryEn: "Quadtree", categoryJa: "四分木分割"),
+        FlatMapItem(id: "r2048", stem: "world-rect-map", ko: "직사각형 분할 · 2048 (고해상도)", en: "Rectangles · 2048 (Hi-Res)", ja: "矩形分割・2048（高解像度）", categoryKo: "사분트리 분할", categoryEn: "Quadtree", categoryJa: "四分木分割"),
+    ]
+
+    init() throws {
+        guard let resURL = Bundle.main.resourceURL?.appendingPathComponent("Data") else {
+            throw NSError(domain: "GridGlobe", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing Data folder in app bundle"])
+        }
+        self.dataRootURL = resURL
+
+        let dec = JSONDecoder()
+        let fData = try Data(contentsOf: resURL.appendingPathComponent("drift/frames.json"))
+        let framesFile = try dec.decode(DriftFramesFile.self, from: fData)
+        self.driftW = framesFile.W
+        self.driftH = framesFile.H
+        self.maxT = framesFile.max
+        self.rawFrames = framesFile.frames
+
+        let cData = try Data(contentsOf: resURL.appendingPathComponent("drift/capitals.json"))
+        let capsFile = try dec.decode(DriftCapitalsFile.self, from: cData)
+        self.capitals = capsFile.caps
+        self.capMaxT = capsFile.max
+        guard let posRaw = Data(base64Encoded: capsFile.pos) else {
+            throw NSError(domain: "GridGlobe", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid capital positions"])
+        }
+        self.capPositions = posRaw.withUnsafeBytes { ptr in
+            Array(ptr.bindMemory(to: Int16.self))
+        }
+
+        let bData = try Data(contentsOf: resURL.appendingPathComponent("drift/borders.json"))
+        self.borders = try dec.decode([[[Double]]].self, from: bData)
+
+        let flagsURL = resURL.appendingPathComponent("drift/flags.png")
+        guard let img = NSImage(contentsOf: flagsURL),
+              let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            throw NSError(domain: "GridGlobe", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to load flags.png"])
+        }
+        self.flagsImage = img
+        self.flagsCGImage = cg
+
+        let gData = try Data(contentsOf: resURL.appendingPathComponent("globe_data.json"))
+        let gFile = try dec.decode(PresentGlobeDataFile.self, from: gData)
+        self.globeW = gFile.W
+        self.globeH = gFile.H
+        self.globeSegs128 = gFile.c128
+        self.globeSegs64 = gFile.c64
+        self.globeMask128 = Self.unpackSinglePlane(gFile.mask128, count: gFile.W * gFile.H)
+        self.globeMask64 = Self.unpackSinglePlane(gFile.mask64, count: gFile.W * gFile.H)
+    }
+
+    private static func unpackSinglePlane(_ b64: String, count: Int) -> [UInt8] {
+        guard let raw = Data(base64Encoded: b64) else { return [UInt8](repeating: 0, count: count) }
+        var out = [UInt8](repeating: 0, count: count)
+        raw.withUnsafeBytes { ptr in
+            let bytes = ptr.bindMemory(to: UInt8.self)
+            for k in 0..<count {
+                let s = 7 - (k & 7)
+                out[k] = ((bytes[k >> 3] >> s) & 1) == 1 ? 254 : 0
+            }
+        }
+        return out
+    }
+
+    /// Returns R8 grid values: 0 = sea, 127 = continental crust, 254 = present-day land.
+    func driftMask(frame index: Int) -> [UInt8] {
+        let i = max(0, min(maxT, index))
+        if let cached = frameCache[i] { return cached }
+        let count = driftW * driftH
+        var out = [UInt8](repeating: 0, count: count)
+        if let crustData = Data(base64Encoded: rawFrames[i][0]),
+           let landData = Data(base64Encoded: rawFrames[i][1]) {
+            crustData.withUnsafeBytes { cp in
+                landData.withUnsafeBytes { lp in
+                    let cb = cp.bindMemory(to: UInt8.self)
+                    let lb = lp.bindMemory(to: UInt8.self)
+                    for k in 0..<count {
+                        let s = 7 - (k & 7)
+                        let idx = k >> 3
+                        if ((lb[idx] >> s) & 1) != 0 {
+                            out[k] = 254
+                        } else if ((cb[idx] >> s) & 1) != 0 {
+                            out[k] = 127
+                        }
+                    }
+                }
+            }
+        }
+        if cacheOrder.count >= 48 {
+            let old = cacheOrder.removeFirst()
+            frameCache.removeValue(forKey: old)
+        }
+        cacheOrder.append(i)
+        frameCache[i] = out
+        return out
+    }
+
+    func capitalLatLon(index i: Int, at t: Double) -> (lat: Double, lon: Double) {
+        let clamped = max(0, min(Double(capMaxT), t))
+        let a = Int(floor(clamped))
+        let b = min(capMaxT, a + 1)
+        let f = clamped - Double(a)
+        let o = i * (capMaxT + 1) * 2
+        let la0 = Double(capPositions[o + a * 2]) / 100.0
+        let lo0 = Double(capPositions[o + a * 2 + 1]) / 100.0
+        let la1 = Double(capPositions[o + b * 2]) / 100.0
+        var lo1 = Double(capPositions[o + b * 2 + 1]) / 100.0
+        if lo1 - lo0 > 180 { lo1 -= 360 }
+        if lo1 - lo0 < -180 { lo1 += 360 }
+        var lo = lo0 + (lo1 - lo0) * f
+        if lo > 180 { lo -= 360 }
+        if lo < -180 { lo += 360 }
+        return (la0 + (la1 - la0) * f, lo)
+    }
+
+    func croppedFlag(index i: Int) -> NSImage {
+        let cols = 16, fw = 48, fh = 36
+        let col = i % cols
+        let row = i / cols
+        let rect = CGRect(x: col * fw, y: row * fh, width: fw, height: fh)
+        guard let sub = flagsCGImage.cropping(to: rect) else { return flagsImage }
+        return NSImage(cgImage: sub, size: NSSize(width: fw, height: fh))
+    }
+
+    func mapURL(stem: String, ext: String) -> URL {
+        dataRootURL.appendingPathComponent("maps/\(stem).\(ext)")
+    }
+}
+
+@inline(__always)
+func sphericalXYZ(lonDeg: Double, latDeg: Double, radius: Float) -> SIMD3<Float> {
+    let lon = Float(lonDeg * .pi / 180.0)
+    let lat = Float(latDeg * .pi / 180.0)
+    let cl = cos(lat)
+    return SIMD3<Float>(radius * cl * sin(lon), radius * sin(lat), radius * cl * cos(lon))
+}
+
+func formatLatLon(_ lat: Double, _ lon: Double) -> String {
+    let ns = lat >= 0 ? "N" : "S"
+    let ew = lon >= 0 ? "E" : "W"
+    return String(format: "%.1f°%@ %.1f°%@", abs(lat), ns, abs(lon), ew)
+}

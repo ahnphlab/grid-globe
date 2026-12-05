@@ -9,15 +9,25 @@ A world map drawn only with axis-aligned rectangles, put on a rotating 3D globe,
   - `index.html`, `frames.json` (321 grid frames: continental crust + present-day land), `capitals.json` (positions every 1 Myr with KO/EN/JA names & notes), `borders.json`, `flags.png`.
 - `globe/` — `index.html`: standalone rotating present-day globe (yellow land, Tiffany-blue sea) with 2.8° / 5.6° continent blocks, Europe detail, 197 capitals, coordinate/cell readout, and regional jump shortcuts.
 - `maps/` — Flat grid maps (SVG + PNG): quadtree rectangle decompositions, outline-only versions, mixed-resolution, and Europe-detail variants.
+- `macos/` — Native Apple Silicon **SwiftUI + Metal** desktop app (`Grid Globe.app`): 4× MSAA 120Hz rendering, Nishita/Bruneton Rayleigh + Mie atmospheric scattering, 3D spherical Coriolis curl-noise planetary clouds with zonal circulation (trade winds, westerlies, polar easterlies) and projected surface shadows, Force Touch trackpad haptics on the geological time column, 197-capital search (`⌘F`), high-resolution PNG export (`⌘S`), and full KO/EN/JA localization.
 - `scripts/` — Python generators (`pygplates`, `numpy`, `Pillow`). Set `PLATES_DATA_DIR` to your local GPlates/PALEOMAP dataset folder when regenerating plate frames (`gen2.py`).
 
 ## Run locally
 
+### Web
 The drift page loads its JSON data via `fetch`, so serve the repository root over HTTP:
 
 ```bash
 python3 -m http.server 8000
 # open http://localhost:8000
+```
+
+### macOS Desktop App (SwiftUI + Metal)
+Requires macOS 14+ and Xcode Command Line Tools (no Node/Electron needed):
+
+```bash
+./macos/build.sh
+open "macos/build/Grid Globe.app"
 ```
 
 ## Data and verification
