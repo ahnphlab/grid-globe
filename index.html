@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grid Globe — 격자 세계지도와 대륙 이동 지구본</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2381d8d0' stroke='%231b2a33' stroke-width='2'/%3E%3Cpath d='M9 9h7v4h4v5h-5v5h-4v-6H8v-5h1zM20 11h5v4h-3v4h-3v-5h1z' fill='%23f6d32d' stroke='%231b2a33' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--card:light-dark(#f8f9fb,#161b22);--ink:light-dark(#111418,#e9edf2);--mute:light-dark(#5d6672,#9aa4b1);--line:light-dark(#e3e6ea,#262c35);--acc:light-dark(#c2185b,#f472b6)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hanken Grotesk","Apple SD Gothic Neo","Noto Sans KR","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip;word-break:keep-all}
+.shell{max-width:1120px;margin:0 auto;padding:18px max(4vw,16px) 56px}
+.topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:24px}
+.nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13.5px}
+.nav a{color:var(--mute);text-decoration:none;padding:4px 10px;border-radius:999px;border:1px solid transparent}
+.nav a:hover{color:var(--ink);border-color:var(--line)}
+.nav a[aria-current=page]{color:var(--ink);border-color:var(--line);font-weight:600}
+.lang{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;padding:2px;gap:2px}
+.lang button{min-height:30px;padding:0 10px;border:0;font:inherit;font-size:12.5px;border-radius:999px;background:transparent;color:var(--mute);cursor:pointer}
+.lang button:hover{color:var(--ink)}
+.lang button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+.lang button:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.hero{max-width:46em;margin-bottom:28px}
+.eyebrow{font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);font-weight:600;margin-bottom:6px}
+h1{margin:0 0 10px;font-size:clamp(26px,4vw,42px);line-height:1.12;font-weight:600;text-wrap:balance}
+.hero p{margin:0;color:var(--mute);font-size:clamp(15px,1.6vw,17px)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px;margin-bottom:44px}
+.card{display:flex;flex-direction:column;justify-content:space-between;gap:16px;padding:22px;border-radius:16px;border:1px solid var(--line);background:var(--card);text-decoration:none;color:inherit;transition:border-color .15s,transform .15s}
+.card:hover{border-color:var(--mute);transform:translateY(-2px)}
+.swatch{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.swatch i{width:14px;height:14px;border-radius:4px;border:1px solid rgb(0 0 0 / .2);display:inline-block}
+.card h2{margin:0 0 6px;font-size:20px;line-height:1.25}
+.card p{margin:0;color:var(--mute);font-size:14.5px}
+.cta{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--acc)}
+h3{margin:0 0 8px;font-size:18px}
+.sec-desc{margin:0 0 16px;color:var(--mute);font-size:14px}
+.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.mcard{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card);display:flex;flex-direction:column}
+.mcard .thumb{background:#ffffff;aspect-ratio:2/1;display:block;width:100%;object-fit:contain;border-bottom:1px solid var(--line)}
+.mcard .meta{padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.mcard .name{font-size:13.5px;font-weight:600}
+.mcard .links{display:flex;gap:10px;font-size:12.5px}
+.mcard .links a{color:var(--mute);text-decoration:none;border-bottom:1px solid var(--line)}
+.mcard .links a:hover{color:var(--ink);border-color:var(--ink)}
+footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}
+footer a{color:inherit}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <nav class="nav" aria-label="Navigation">
+      <a href="./" aria-current="page" id="navHome">홈</a>
+      <a href="drift/" id="navDrift">대륙 이동</a>
+      <a href="globe/" id="navGlobe">현재 지구본</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-lang="ko" aria-pressed="true">한국어</button>
+      <button type="button" data-lang="en" aria-pressed="false">EN</button>
+      <button type="button" data-lang="ja" aria-pressed="false">日本語</button>
+    </div>
+  </div>
+
+  <section class="hero">
+    <div class="eyebrow">Grid Globe</div>
+    <h1 id="heroTitle">격자 세계지도와 대륙 이동 지구본</h1>
+    <p id="heroDesc">축에 평행한 직사각형만으로 세계지도를 그리고, 회전하는 3D 지구본에 올린 뒤, 판게아(3억 2천만 년 전)부터 현재까지의 대륙 이동을 재현했습니다.</p>
+  </section>
+
+  <section class="cards">
+    <a class="card" href="drift/">
+      <div>
+        <div class="swatch"><i style="background:#f6d32d"></i><i style="background:#fbecb2"></i><i style="background:#81d8d0"></i><i style="background:#c2185b"></i></div>
+        <h2 id="c1Title">대륙 이동 지구본 (320 Ma → 현재)</h2>
+        <p id="c1Desc">PALEOMAP 판 모델로 100만 년마다 복원한 321프레임 애니메이션. 지질시대 세로 막대를 끌어 시간을 옮기고, 197개국 수도에 깃발을 꽂아 판게아부터의 이동 경로를 추적해 보세요.</p>
+      </div>
+      <span class="cta" id="c1Cta">대륙 이동 열기 →</span>
+    </a>
+    <a class="card" href="globe/">
+      <div>
+        <div class="swatch"><i style="background:#f6d32d"></i><i style="background:#81d8d0"></i><i style="background:#1b2a33"></i></div>
+        <h2 id="c2Title">현재 격자 세계지도 지구본</h2>
+        <p id="c2Desc">계단식 직각 격자 해안선과 유럽 세밀 표현을 담은 현재 지구본. 대륙 블록 해상도(2.8° / 5.6°) 전환, 경위선, 197개국 수도 팝업, 주요 지역 바로 이동을 지원합니다.</p>
+      </div>
+      <span class="cta" id="c2Cta">현재 지구본 열기 →</span>
+    </a>
+  </section>
+
+  <section>
+    <h3 id="mapsTitle">평면 격자 세계지도 (SVG · PNG)</h3>
+    <p class="sec-desc" id="mapsDesc">사분트리(Quadtree) 직사각형 분할, 외곽선 전용, 대륙·섬 혼합 해상도 및 유럽 세밀 버전을 포함한 평면 지도 모음입니다.</p>
+    <div class="maps" id="mapsGrid"></div>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const MAPS = [
+  { file: 'world-outline-continent128-europe-detail', ko: '외곽선 · 대륙 128 + 유럽 세밀', en: 'Outline · Continent 128 + Europe Detail', ja: '輪郭線・大陸128＋ヨーロッパ詳細' },
+  { file: 'world-outline-continent64-europe-detail', ko: '외곽선 · 대륙 64 + 유럽 세밀', en: 'Outline · Continent 64 + Europe Detail', ja: '輪郭線・大陸64＋ヨーロッパ詳細' },
+  { file: 'world-outline-continent128-islands256', ko: '외곽선 · 대륙 128 + 섬 256', en: 'Outline · Continent 128 + Islands 256', ja: '輪郭線・大陸128＋島嶼256' },
+  { file: 'world-outline-256', ko: '외곽선 · 균일 256', en: 'Outline · Uniform 256', ja: '輪郭線・均一256' },
+  { file: 'world-rect-map-256', ko: '직사각형 분할 · 256', en: 'Rectangle Decomposition · 256', ja: '矩形分割・256' },
+  { file: 'world-rect-map-1024', ko: '직사각형 분할 · 1024', en: 'Rectangle Decomposition · 1024', ja: '矩形分割・1024' }
+];
+const I18N = {
+  ko: {
+    docTitle: 'Grid Globe — 격자 세계지도와 대륙 이동 지구본',
+    navHome: '홈', navDrift: '대륙 이동', navGlobe: '현재 지구본',
+    heroTitle: '격자 세계지도와 대륙 이동 지구본',
+    heroDesc: '축에 평행한 직사각형만으로 세계지도를 그리고, 회전하는 3D 지구본에 올린 뒤, 판게아(3억 2천만 년 전)부터 현재까지의 대륙 이동을 재현했습니다.',
+    c1Title: '대륙 이동 지구본 (320 Ma → 현재)',
+    c1Desc: 'PALEOMAP 판 모델로 100만 년마다 복원한 321프레임 애니메이션. 지질시대 세로 막대를 끌어 시간을 옮기고, 197개국 수도에 깃발을 꽂아 판게아부터의 이동 경로를 추적해 보세요.',
+    c1Cta: '대륙 이동 열기 →',
+    c2Title: '현재 격자 세계지도 지구본',
+    c2Desc: '계단식 직각 격자 해안선과 유럽 세밀 표현을 담은 현재 지구본. 대륙 블록 해상도(2.8° / 5.6°) 전환, 경위선, 197개국 수도 팝업, 주요 지역 바로 이동을 지원합니다.',
+    c2Cta: '현재 지구본 열기 →',
+    mapsTitle: '평면 격자 세계지도 (SVG · PNG)',
+    mapsDesc: '사분트리(Quadtree) 직사각형 분할, 외곽선 전용, 대륙·섬 혼합 해상도 및 유럽 세밀 버전을 포함한 평면 지도 모음입니다.',
+    foot: '데이터 출처: PALEOMAP (C. R. Scotese), GPlates pygplates, Natural Earth, flag-icons (MIT).'
+  },
+  en: {
+    docTitle: 'Grid Globe — Grid World Maps & Continental Drift Globe',
+    navHome: 'Home', navDrift: 'Continental Drift', navGlobe: 'Present Globe',
+    heroTitle: 'Grid World Maps & Continental Drift Globe',
+    heroDesc: 'A world map drawn strictly with axis-aligned rectangles, wrapped onto a rotating 3D globe, and animated from Pangaea (320 Ma) to the present day.',
+    c1Title: 'Continental Drift Globe (320 Ma → Present)',
+    c1Desc: '321 frames reconstructed every 1 Myr with the PALEOMAP plate model. Scrub the vertical geological time column and click any of 197 capitals to plant a flag and trace its path from Pangaea.',
+    c1Cta: 'Open Continental Drift →',
+    c2Title: 'Present-Day Grid World Globe',
+    c2Desc: 'An interactive stepped-grid globe with Europe detail, switchable continent block resolutions (2.8° / 5.6°), graticule, 197 capital popups, and quick regional jump presets.',
+    c2Cta: 'Open Present Globe →',
+    mapsTitle: 'Flat Grid World Maps (SVG · PNG)',
+    mapsDesc: 'Pre-rendered flat maps featuring quadtree rectangle decompositions, outline-only coastlines, mixed continent/island resolutions, and Europe-detail variants.',
+    foot: 'Data sources: PALEOMAP (C. R. Scotese), GPlates pygplates, Natural Earth, flag-icons (MIT).'
+  },
+  ja: {
+    docTitle: 'Grid Globe — 格子世界地図と大陸移動地球儀',
+    navHome: 'ホーム', navDrift: '大陸移動', navGlobe: '現在の地球儀',
+    heroTitle: '格子世界地図と大陸移動地球儀',
+    heroDesc: '軸に平行な長方形だけで世界地図を描き、回転する3D地球儀へ投影し、パンゲア（3億2,000万年前）から現在までの大陸移動をアニメーション化しました。',
+    c1Title: '大陸移動地球儀（320 Ma → 現在）',
+    c1Desc: 'PALEOMAPプレートモデルで100万年ごとに復元した321フレームのアニメーション。左の地質時代バーをドラッグして時代を動かし、197か国の首都に旗を立てて移動経路をたどれます。',
+    c1Cta: '大陸移動を開く →',
+    c2Title: '現在の格子世界地図・地球儀',
+    c2Desc: '階段状の格子海岸線とヨーロッパ詳細表現を備えた現在の地球儀。大陸ブロック解像度（2.8°／5.6°）切替、経緯線、197か国の首都ポップアップ、地域ジャンプに対応。',
+    c2Cta: '現在の地球儀を開く →',
+    mapsTitle: '平面・格子世界地図（SVG · PNG）',
+    mapsDesc: '四分木（Quadtree）による矩形分割、輪郭線のみ、大陸・島嶼の混合解像度、ヨーロッパ詳細版などの平面地図コレクションです。',
+    foot: 'データ出典：PALEOMAP (C. R. Scotese), GPlates pygplates, Natural Earth, flag-icons (MIT)。'
+  }
+};
+
+function initLang() {
+  const q = new URLSearchParams(location.search).get('lang');
+  if (q && I18N[q]) { try { localStorage.setItem('grid-globe-lang', q); } catch {} return q; }
+  try { const s = localStorage.getItem('grid-globe-lang'); if (s && I18N[s]) return s; } catch {}
+  return 'ko';
+}
+
+function applyLang(lang) {
+  try { localStorage.setItem('grid-globe-lang', lang); } catch {}
+  document.documentElement.lang = lang;
+  const L = I18N[lang];
+  document.title = L.docTitle;
+  ['navHome','navDrift','navGlobe','heroTitle','heroDesc','c1Title','c1Desc','c1Cta','c2Title','c2Desc','c2Cta','mapsTitle','mapsDesc'].forEach(id => {
+    $(id).textContent = L[id];
+  });
+  $('foot').textContent = L.foot;
+  $('mapsGrid').innerHTML = MAPS.map(m => `
+    <div class="mcard">
+      <a href="maps/${m.file}.svg" target="_blank" rel="noopener"><img class="thumb" src="maps/${m.file}.png" alt="${m[lang]}" loading="lazy"></a>
+      <div class="meta">
+        <div class="name">${m[lang]}</div>
+        <div class="links">
+          <a href="maps/${m.file}.svg" target="_blank" rel="noopener">SVG</a>
+          <a href="maps/${m.file}.png" target="_blank" rel="noopener">PNG</a>
+        </div>
+      </div>
+    </div>`).join('');
+  document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang));
+}
+
+document.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => applyLang(b.dataset.lang));
+applyLang(initLang());
+</script>
+</body>
+</html>

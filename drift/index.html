@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>격자 대륙 이동 지구본</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2381d8d0' stroke='%231b2a33' stroke-width='2'/%3E%3Cpath d='M9 9h7v4h4v5h-5v5h-4v-6H8v-5h1zM20 11h5v4h-3v4h-3v-5h1z' fill='%23f6d32d' stroke='%231b2a33' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600&display=swap">
+<style>
+/* VOICE: calm museum exhibit, precise and quiet
+   IDEA: a geology-hall globe beside a vertical stratigraphic column you can scrub
+   PICTURE: the blocky yellow-on-Tiffany globe drifting from Pangaea to today
+   COLOUR and TYPE: pure white ground, yellow land, Tiffany blue sea, ICS period colours on the column; Hanken Grotesk
+   LAYOUT: time column on the left (top = now, bottom = Earth's birth), globe right, controls below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#e9edf2);--mute:light-dark(#5d6672,#9aa4b1);--line:light-dark(#e3e6ea,#262c35);--acc:light-dark(#c2185b,#f472b6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk","Apple SD Gothic Neo","Noto Sans KR","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip;word-break:keep-all}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{max-width:1240px;margin:0 auto;padding:16px max(4vw,16px) 4px;display:flex;flex-direction:column;gap:8px}
+.topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13.5px}
+.nav a{color:var(--mute);text-decoration:none;padding:4px 10px;border-radius:999px;border:1px solid transparent}
+.nav a:hover{color:var(--ink);border-color:var(--line)}
+.nav a[aria-current=page]{color:var(--ink);border-color:var(--line);font-weight:600}
+.lang{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;padding:2px;gap:2px}
+.lang button{min-height:30px;padding:0 10px;border:0;font-size:12.5px;border-radius:999px;background:transparent;color:var(--mute);cursor:pointer}
+.lang button:hover{color:var(--ink)}
+.lang button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+.title-row{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;justify-content:space-between}
+h1{margin:0;font-size:clamp(22px,3.2vw,34px);line-height:1.1;font-weight:600;text-wrap:balance}
+.title-row p{margin:0;color:var(--mute);font-size:14px}
+.wrap{max-width:1240px;margin:0 auto;padding:8px max(4vw,16px) 0;display:grid;grid-template-columns:clamp(120px,16vw,184px) minmax(0,1fr);gap:clamp(8px,2vw,24px)}
+.time{position:relative;height:min(76vh,740px);min-height:440px;touch-action:none;cursor:ns-resize;user-select:none;outline:none}
+.time:focus-visible{outline:2px solid var(--acc);outline-offset:4px;border-radius:6px}
+.time svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.stage{position:relative;height:min(76vh,740px);min-height:440px;touch-action:none;cursor:grab}
+.stage:active{cursor:grabbing}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.now{position:absolute;left:0;top:4px;pointer-events:none;z-index:1}
+.now .age{font-size:clamp(22px,3.4vw,42px);line-height:1.08;font-weight:600;font-variant-numeric:tabular-nums}
+.now .per{font-size:15px;color:var(--mute);margin-top:2px}
+.now .ev{font-size:15px;max-width:26em;margin-top:4px}
+.load{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums;z-index:2}
+.legend{position:absolute;right:0;bottom:6px;display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mute);pointer-events:none;z-index:1}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:14px;height:14px;border-radius:3px;border:1px solid rgb(0 0 0 / .25);display:inline-block;flex:none}
+.pop{position:absolute;z-index:4;pointer-events:none;max-width:270px;padding:10px 12px;border-radius:10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 24px rgb(0 0 0 / .18);font-size:14px;line-height:1.4}
+.pop .fl{width:48px;height:36px;background:url(flags.png) no-repeat;border:1px solid rgb(0 0 0 / .2);border-radius:3px;margin-bottom:6px}
+.pop b{display:block;font-size:16px}.pop .sub{color:var(--mute);font-size:13px}.pop .cap{margin-top:6px}.pop .cap span{color:var(--acc);font-weight:600}.pop .pos{margin-top:6px;font-variant-numeric:tabular-nums}.pop .note{margin-top:6px;color:var(--mute);font-size:12.5px}.pop .tip{margin-top:6px;color:var(--mute);font-size:12px}
+.follow{position:absolute;left:0;bottom:44px;z-index:3;display:flex;align-items:center;gap:8px;padding:5px 6px 5px 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);font-size:13.5px;font-variant-numeric:tabular-nums;cursor:default;box-shadow:0 4px 16px rgb(0 0 0 / .12)}
+.follow[hidden]{display:none}
+.follow button{min-height:30px;padding:0 10px;font-size:12.5px}
+.hint{position:absolute;left:0;bottom:6px;font-size:13px;color:var(--mute);max-width:30em;pointer-events:none;z-index:1}
+.bar{max-width:1240px;margin:0 auto;padding:12px max(4vw,16px) 8px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:center}
+.grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.grp>span{font-size:13px;color:var(--mute);margin-right:2px}
+button{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--mute)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.5;cursor:not-allowed}
+#play{min-width:100px;font-weight:600}
+.src{max-width:1240px;margin:0 auto;padding:8px max(4vw,16px) 32px;color:var(--mute);font-size:13px;text-align:left;line-height:1.6}
+.src h2{font-size:16px;margin:14px 0 6px;color:var(--ink)}
+.src ul{margin:0;padding-left:1.2em}
+.src li{margin:4px 0}
+.src a{color:inherit}
+@media(max-width:640px){
+  .wrap{grid-template-columns:124px minmax(0,1fr);gap:8px}
+  .now .age{font-size:clamp(19px,5.2vw,26px)}
+  .now .ev{font-size:13px}.now .per{font-size:12.5px}
+  .legend{font-size:11.5px;bottom:4px}
+  .follow{bottom:68px;max-width:100%;font-size:12px;gap:6px;padding:4px 5px 4px 10px}
+  .hint{bottom:64px;font-size:12px;background:color-mix(in srgb,var(--bg) 88%,transparent);padding:4px 6px;border-radius:6px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="topbar">
+    <nav class="nav" aria-label="Navigation">
+      <a href="../index.html" id="navHome">홈</a>
+      <a href="./" aria-current="page" id="navDrift">대륙 이동</a>
+      <a href="../globe/" id="navGlobe">현재 지구본</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-lang="ko" aria-pressed="true">한국어</button>
+      <button type="button" data-lang="en" aria-pressed="false">EN</button>
+      <button type="button" data-lang="ja" aria-pressed="false">日本語</button>
+    </div>
+  </div>
+  <div class="title-row">
+    <h1 id="title">판게아에서 현재까지, 검증한 격자 대륙 이동</h1>
+    <p id="subtitle">왼쪽 시간 막대: 위가 현재, 아래가 지구의 탄생 · 막대를 끌어 시간을 옮기세요</p>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="time" id="time" tabindex="0" role="slider" aria-label="시간 (백만 년 전)" aria-valuemin="0" aria-valuemax="320" aria-valuenow="320"><svg id="tsvg"></svg></div>
+  <div class="stage" id="stage">
+    <div class="load" id="load">대륙 복원 데이터를 불러오는 중…</div>
+    <div class="now"><div class="age" id="age">3억 2,000만 년 전</div><div class="per" id="per">320 Ma · 석탄기 · 고생대</div><div class="ev" id="ev"></div></div>
+    <div class="pop" id="pop" role="status" aria-live="polite" hidden></div>
+    <div class="follow" id="follow" hidden><span id="followTxt"></span><button id="unplant" type="button">모두 뽑기</button></div>
+    <div class="hint" id="hint"></div>
+    <div class="legend">
+      <span><i style="background:#f6d32d"></i><span id="legLand">오늘날 육지</span></span>
+      <span><i style="background:#fbecb2"></i><span id="legCrust">대륙붕·가장자리(대륙 지각, 과거에만)</span></span>
+      <span><i style="background:#81d8d0"></i><span id="legSea">바다</span></span>
+    </div>
+  </div>
+</div>
+
+<div class="bar">
+  <div class="grp"><button id="play" type="button" aria-pressed="true">일시정지</button><button id="restart" type="button">판게아부터 다시</button></div>
+  <div class="grp"><span id="lblSpeed">속도</span><button type="button" data-sp="0.5">0.5×</button><button type="button" data-sp="1" aria-pressed="true">1×</button><button type="button" data-sp="2">2×</button><button type="button" data-sp="4">4×</button></div>
+  <div class="grp"><span id="lblView">보기</span><button id="spin" type="button" aria-pressed="false">자동 회전</button><button id="grat" type="button" aria-pressed="false">경위선</button><button id="caps" type="button" aria-pressed="true">수도 197</button></div>
+</div>
+
+<div class="src" id="srcBox"></div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+const $ = id => document.getElementById(id);
+
+// ---------- i18n ----------
+const I18N = {
+  ko: {
+    docTitle: '격자 대륙 이동 지구본',
+    navHome: '홈', navDrift: '대륙 이동', navGlobe: '현재 지구본',
+    title: '판게아에서 현재까지, 검증한 격자 대륙 이동',
+    subtitle: '왼쪽 시간 막대: 위가 현재, 아래가 지구의 탄생 · 막대를 끌어 시간을 옮기세요',
+    sliderLabel: '시간 (백만 년 전)',
+    loading: mb => mb ? `대륙 복원 데이터를 불러오는 중… ${mb} MB` : '대륙 복원 데이터를 불러오는 중…',
+    loadErr: '데이터를 불러오지 못했습니다. 로컬 웹 서버로 실행했는지 확인하고 페이지를 새로 고쳐 주세요.',
+    cdnErr: '3D 엔진(Three.js)을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 새로 고쳐 주세요.',
+    capsErr: '수도 (불러오기 실패)',
+    legLand: '오늘날 육지',
+    legCrust: '대륙붕·가장자리(대륙 지각, 과거에만)',
+    legSea: '바다',
+    pause: '일시정지', play: '재생', replay: '다시 재생',
+    restart: '판게아부터 다시',
+    lblSpeed: '속도', lblView: '보기',
+    spin: '자동 회전', grat: '경위선', caps: '수도 197',
+    unplant: '모두 뽑기',
+    followFmt: (n, cap, ll) => `깃발 ${n}개 · ${cap} ${ll}`,
+    hintLimit: '3억 2천만 년 전보다 오래된 시기는 이 애니메이션에 들어 있지 않습니다. 판게아가 만들어진 3억 2천만 년 전부터 보여 줍니다.',
+    tickNow: '현재', tickUnit: '백만 년', earthBirth: '지구 탄생',
+    presentAge: '현재',
+    ageFmt: r => { const eok = Math.floor(r / 100), man = r % 100; return (eok ? eok + '억 ' : '') + (man ? (man * 100).toLocaleString('ko-KR') + '만 ' : '') + '년 전'; },
+    capLabel: '수도',
+    posPresent: '현재 위치',
+    posPast: a => `${a} 위치`,
+    noteFrom: f => `이 땅은 약 ${f.toLocaleString('ko-KR')}백만 년 전 이후에 지금의 자리로 붙었습니다. 그 이전 위치는 판 모델의 추정입니다.`,
+    noteOcean: '바다 위의 섬나라라, 아주 오래전에는 이 자리에 섬이 없었을 수 있습니다.',
+    tipUnplant: '클릭하면 깃발을 뽑습니다',
+    tipPlant: '클릭하면 깃발을 꽂고 판게아부터의 이동 경로를 보여 줍니다',
+    srcHtml: `
+<p>수도: 197개국(유엔 회원국 193 + 바티칸·팔레스타인·대만·코소보) 수도를 각자 놓인 판에 붙여 같은 회전으로 과거 위치를 계산했습니다. 점에 마우스를 올리면 국기와 함께 나라·수도·그 시기의 위치가 보이고, 클릭하면 그 수도에 깃발이 꽂혀 판게아부터 지금까지 함께 움직이며 이동 경로가 그려집니다. 현재(0년)에서는 나라 경계선(Natural Earth 1:50m)도 보입니다. 국기 그림: flag-icons(MIT).</p>
+<p>판 복원: PALEOMAP 판 모델(C. R. Scotese)의 회전 자료와 대륙 판 다각형을 GPlates의 pygplates로 3억 2천만 년 전부터 현재까지 100만 년마다 복원해 1.4° 격자로 바꿨습니다. 진한 노랑은 오늘날의 육지, 연한 노랑은 지금은 바다에 잠긴 대륙붕과 대륙 가장자리를 포함한 대륙 지각입니다. 현재(0년)에서는 오늘날의 육지만 보이고 나머지는 모두 바다로 표시하며, 과거로 200만 년 가는 동안 대륙 지각이 서서히 나타납니다. 과거의 해수면과 얕은 내해는 표시하지 않습니다.</p>
+<h2>어떻게 검증했나</h2>
+<ul>
+<li>위도: 북아메리카 뉴어크 분지의 2억 100만 년 전 위도가 이 모델에서 20.7°N, 고지자기 기준극(Kent &amp; Olsen 2008)으로 계산하면 17.9°N으로 약 3° 차이.</li>
+<li>다른 모델과 비교: Müller 외(2019) 모델과 9개 기준 지점의 복원 위치 차이는 5천만 년 전 1~7°, 1억 년 전 2~12°, 2억 5천만 년 전 1~6°(판게아에 속하지 않았던 북중국 제외). 1억 5천만~2억 년 전에는 기준 틀 차이(Müller는 맨틀 기준, PALEOMAP은 고지자기 기준) 때문에 7~27°까지 벌어짐. 위 뉴어크 검증에서는 고지자기 기준인 PALEOMAP이 더 잘 맞음(Müller 6.9°N).</li>
+<li>분리 시기(모델 측정값 → 문헌): 남아메리카–아프리카 적도 구간 1억 1천만~1억 년 전 → 약 1억 300만 년 전(Heine 외 2013) · 인도–마다가스카르 약 9천만 년 전 → 약 8800만 년 전 · 인도–남극 약 1억 3천만~1억 2천만 년 전 → 약 1억 3천만 년 전 · 호주–남극 약 8천만 년 전부터 → 약 8300만 년 전 · 북아메리카–아프리카: 모델에서는 틈이 약 1억 7천만 년 전부터 뚜렷해지는데, 문헌상 분열은 약 1억 9500만 년 전이라 모델이 다소 늦게 보여 줌.</li>
+</ul>
+<h2>참고 문헌</h2>`
+  },
+  en: {
+    docTitle: 'Grid Continental Drift Globe',
+    navHome: 'Home', navDrift: 'Continental Drift', navGlobe: 'Present Globe',
+    title: 'Verified Grid Continental Drift, Pangaea to Present',
+    subtitle: 'Left time column: present at top, Earth’s birth below · drag the bar to scrub time',
+    sliderLabel: 'Time (million years ago)',
+    loading: mb => mb ? `Loading plate reconstruction data… ${mb} MB` : 'Loading plate reconstruction data…',
+    loadErr: 'Failed to load data. Make sure the folder is served over HTTP and reload the page.',
+    cdnErr: 'Failed to load Three.js from CDN. Check your network connection and reload.',
+    capsErr: 'Capitals (failed)',
+    legLand: 'Present-day land',
+    legCrust: 'Continental shelf & margins (crust, past only)',
+    legSea: 'Ocean',
+    pause: 'Pause', play: 'Play', replay: 'Replay',
+    restart: 'Restart from Pangaea',
+    lblSpeed: 'Speed', lblView: 'View',
+    spin: 'Auto-rotate', grat: 'Graticule', caps: '197 Capitals',
+    unplant: 'Clear flags',
+    followFmt: (n, cap, ll) => `${n} ${n === 1 ? 'flag' : 'flags'} · ${cap} ${ll}`,
+    hintLimit: 'Times older than 320 Ma are not included in this animation. Reconstruction begins at 320 Ma, when Pangaea assembled.',
+    tickNow: 'Now', tickUnit: 'Ma', earthBirth: 'Earth forms',
+    presentAge: 'Present',
+    ageFmt: r => `${r.toLocaleString('en-US')} million years ago`,
+    capLabel: 'Capital',
+    posPresent: 'Present location',
+    posPast: a => `Location (${a})`,
+    noteFrom: f => `This terrane accreted to its current plate after ~${f.toLocaleString('en-US')} Ma. Earlier positions are plate-model estimates.`,
+    noteOcean: 'An oceanic island nation; the island itself may not have existed in the deep past.',
+    tipUnplant: 'Click to remove flag',
+    tipPlant: 'Click to plant a flag and trace its path from Pangaea',
+    srcHtml: `
+<p>Capitals: 197 national capitals (193 UN member states plus Vatican City, Palestine, Taiwan, and Kosovo) are attached to their respective tectonic plates and rotated through time. Hover a dot to view the flag, country, capital, and paleocoordinates; click to plant a flag that rides with its plate and traces its path from Pangaea to today. At 0 Ma, present-day national borders (Natural Earth 1:50m) fade in. Flags: flag-icons (MIT).</p>
+<p>Plate reconstruction: PALEOMAP plate model (C. R. Scotese) rotations and continental polygons were reconstructed every 1 Myr from 320 Ma to the present using GPlates pygplates and rasterized to a 1.4° grid. Deep yellow marks present-day emergent land; pale yellow marks submerged continental crust (shelves and margins). At 0 Ma only present-day land is shown, with continental crust fading in over the first 2 Myr back in time. Ancient sea-level changes and epicontinental seas are not depicted.</p>
+<h2>Verification</h2>
+<ul>
+<li>Paleolatitude: At 201 Ma, the Newark Basin in North America sits at 20.7°N in this model versus 17.9°N from the Kent &amp; Olsen (2008) paleomagnetic reference pole (~3° difference).</li>
+<li>Model intercomparison: Across 9 reference sites compared with Müller et al. (2019), differences are 1–7° at 50 Ma, 2–12° at 100 Ma, and 1–6° at 250 Ma (excluding North China, outside Pangaea). Between 150 and 200 Ma, reference-frame differences (mantle frame in Müller vs paleomagnetic frame in PALEOMAP) widen offsets to 7–27°; in the Newark paleolatitude check above, PALEOMAP matches more closely (Müller gives 6.9°N).</li>
+<li>Breakup timing (model → literature): South America–Africa equatorial gateway 110–100 Ma → ~103 Ma (Heine et al. 2013) · India–Madagascar ~90 Ma → ~88 Ma · India–Antarctica 130–120 Ma → ~130 Ma · Australia–Antarctica from ~80 Ma → ~83 Ma · North America–Africa: rifting becomes clearly visible around ~170 Ma in the model, somewhat later than the ~195 Ma breakup age in the literature.</li>
+</ul>
+<h2>References</h2>`
+  },
+  ja: {
+    docTitle: '格子大陸移動地球儀',
+    navHome: 'ホーム', navDrift: '大陸移動', navGlobe: '現在の地球儀',
+    title: 'パンゲアから現在まで、検証済みの格子大陸移動',
+    subtitle: '左の時間バー：上が現在、下が地球誕生 · バーをドラッグして時代を移動',
+    sliderLabel: '時代（百万年前）',
+    loading: mb => mb ? `大陸復元データを読み込み中… ${mb} MB` : '大陸復元データを読み込み中…',
+    loadErr: 'データの読み込みに失敗しました。ローカルHTTPサーバー経由で開いているか確認し、再読み込みしてください。',
+    cdnErr: '3Dエンジン（Three.js）の読み込みに失敗しました。ネットワーク接続を確認して再読み込みしてください。',
+    capsErr: '首都（読込失敗）',
+    legLand: '現在の陸地',
+    legCrust: '大陸棚・縁辺部（大陸地殻・過去のみ）',
+    legSea: '海',
+    pause: '一時停止', play: '再生', replay: 'もう一度再生',
+    restart: 'パンゲアから再生',
+    lblSpeed: '速度', lblView: '表示',
+    spin: '自動回転', grat: '経緯線', caps: '首都 197',
+    unplant: 'すべて外す',
+    followFmt: (n, cap, ll) => `旗 ${n}本 · ${cap} ${ll}`,
+    hintLimit: '3億2,000万年前より古い時代はこのアニメーションに含まれていません。パンゲアが形成された3億2,000万年前から表示します。',
+    tickNow: '現在', tickUnit: '百万年', earthBirth: '地球誕生',
+    presentAge: '現在',
+    ageFmt: r => { const oku = Math.floor(r / 100), man = r % 100; return (oku ? oku + '億' : '') + (man ? (man * 100).toLocaleString('ja-JP') + '万' : '') + '年前'; },
+    capLabel: '首都',
+    posPresent: '現在の位置',
+    posPast: a => `${a}の位置`,
+    noteFrom: f => `この地域は約${f.toLocaleString('ja-JP')}百万年前以降に現在のプレートへ付加しました。それ以前の位置はモデルによる推定です。`,
+    noteOcean: '海洋上の島国のため、遠い過去にはこの位置に島が存在しなかった可能性があります。',
+    tipUnplant: 'クリックして旗を外す',
+    tipPlant: 'クリックして旗を立て、パンゲアからの移動経路を表示',
+    srcHtml: `
+<p>首都：197か国（国連加盟193か国＋バチカン・パレスチナ・台湾・コソボ）の首都をそれぞれのプレートに固定し、同じ回転パラメータで過去の位置を算出しました。点にカーソルを合わせると国旗・国名・首都・その時代の緯度経度が表示され、クリックすると旗が立ってパンゲアから現在までの移動経路が描かれます。現在（0 Ma）では国境線（Natural Earth 1:50m）も表示されます。国旗画像：flag-icons（MIT）。</p>
+<p>プレート復元：PALEOMAPプレートモデル（C. R. Scotese）の回転データと大陸ポリゴンをGPlates（pygplates）で3億2,000万年前から現在まで100万年刻みで復元し、1.4°格子に変換しました。濃い黄色は現在の陸地、薄い黄色は現在海面下にある大陸棚や大陸縁辺部を含む大陸地殻です。現在（0 Ma）では現在の陸地のみを表示し、過去200万年へ遡る間に大陸地殻が徐々に現れます。過去の海面変動や浅い内海は表現していません。</p>
+<h2>検証方法</h2>
+<ul>
+<li>古緯度：北米ニューアーク盆地の2億100万年前の緯度は本モデルで20.7°N、古地磁気基準極（Kent &amp; Olsen 2008）からの算出値は17.9°Nで約3°の差。</li>
+<li>他モデルとの比較：Müllerら（2019）モデルと9つの基準地点を比較したところ、位置の差は5,000万年前で1〜7°、1億年前で2〜12°、2億5,000万年前で1〜6°（パンゲアに属さなかった華北を除く）。1億5,000万〜2億年前には基準座標系の違い（Müllerはマントル基準、PALEOMAPは古地磁気基準）により7〜27°まで開くが、上記ニューアーク盆地の検証では古地磁気基準のPALEOMAPの方がよく一致（Müllerは6.9°N）。</li>
+<li>分裂時期（モデル計測値 → 文献値）：南米–アフリカ赤道域 1億1,000万〜1億年前 → 約1億300万年前（Heineら 2013） · インド–マダガスカル 約9,000万年前 → 約8,800万年前 · インド–南極 約1億3,000万〜1億2,000万年前 → 約1億3,000万年前 · オーストラリア–南極 約8,000万年前から → 約8,300万年前 · 北米–アフリカ：モデルでは約1億7,000万年前から隙間が明瞭になるが、文献上の分裂は約1億9,500万年前のためやや遅めに表現される。</li>
+</ul>
+<h2>参考文献</h2>`
+  }
+};
+
+const REFS_HTML = `<ul>
+<li><a href="https://meetingorganizer.copernicus.org/EGU2013/EGU2013-2515.pdf" target="_blank" rel="noopener">Torsvik (2013), Pangea formation and break-up</a></li>
+<li><a href="https://mantleplumes.awh.durham.ac.uk/NAWorkshop/PaperPDFs/ESR_PDFs/A-review-of-Pangaea-dispersal-and-Large-Igneous-Provinces-_2020_Earth-Scienc.pdf" target="_blank" rel="noopener">Peace et al. (2020), A review of Pangaea dispersal and Large Igneous Provinces</a></li>
+<li><a href="https://www.earthbyte.org/muller-et-al-2019-deforming-plate-reconstruction-and-seafloor-age-grids-tectonics/" target="_blank" rel="noopener">Müller et al. (2019), Tectonics 38</a></li>
+<li><a href="https://www.ldeo.columbia.edu/~polsen/nbcp/Kent+Olsen2008.pdf" target="_blank" rel="noopener">Kent &amp; Olsen (2008), Early Jurassic paleolatitudes</a></li>
+<li><a href="https://se.copernicus.org/articles/4/215/2013/se-4-215-2013.pdf" target="_blank" rel="noopener">Heine et al. (2013), South Atlantic rift kinematics</a></li>
+<li><a href="https://epic2-clone.awi.de/47675/1/TuckMartin_etal_2018_BR.pdf" target="_blank" rel="noopener">Tuck-Martin et al. (2018), Indian Ocean basin evolution</a></li>
+<li><a href="https://www.earth.ox.ac.uk/node/3830481" target="_blank" rel="noopener">Searle, India–Asia collision timing</a></li>
+<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4988774" target="_blank" rel="noopener">O'Dea et al. (2016), Formation of the Isthmus of Panama</a></li>
+</ul>`;
+
+function initLang() {
+  const q = new URLSearchParams(location.search).get('lang');
+  if (q && I18N[q]) { try { localStorage.setItem('grid-globe-lang', q); } catch {} return q; }
+  try { const s = localStorage.getItem('grid-globe-lang'); if (s && I18N[s]) return s; } catch {}
+  return 'ko';
+}
+let LANG = initLang();
+const tr = () => I18N[LANG];
+
+let THREE;
+try {
+  THREE = await import('three');
+} catch {
+  $('load').textContent = tr().cdnErr;
+  throw new Error('Failed to load Three.js');
+}
+
+{
+const MAXT = 320, EARTH = 4600, UP = 0.74;
+// [start, end, {ko, en, ja, enShort?}, era{ko, en, ja}, color, darkText(true=#111418, false=#fff)]
+const PERIODS = [
+  [0, 2.58, {ko:'제4기', en:'Quaternary', enS:'Quat.', ja:'第四紀'}, {ko:'신생대', en:'Cenozoic', ja:'新生代'}, '#F9F97F', true],
+  [2.58, 23.03, {ko:'신제3기', en:'Neogene', enS:'Neog.', ja:'新第三紀'}, {ko:'신생대', en:'Cenozoic', ja:'新生代'}, '#FFE619', true],
+  [23.03, 66, {ko:'고제3기', en:'Paleogene', enS:'Paleog.', ja:'古第三紀'}, {ko:'신생대', en:'Cenozoic', ja:'新生代'}, '#FD9A52', true],
+  [66, 145, {ko:'백악기', en:'Cretaceous', enS:'Cret.', ja:'白亜紀'}, {ko:'중생대', en:'Mesozoic', ja:'中生代'}, '#7FC64E', true],
+  [145, 201.4, {ko:'쥐라기', en:'Jurassic', enS:'Juras.', ja:'ジュラ紀'}, {ko:'중생대', en:'Mesozoic', ja:'中生代'}, '#34B2C9', true],
+  [201.4, 251.9, {ko:'트라이아스기', en:'Triassic', enS:'Trias.', ja:'三畳紀'}, {ko:'중생대', en:'Mesozoic', ja:'中生代'}, '#812B92', false],
+  [251.9, 298.9, {ko:'페름기', en:'Permian', enS:'Perm.', ja:'ペルム紀'}, {ko:'고생대', en:'Paleozoic', ja:'古生代'}, '#F04028', true],
+  [298.9, 320, {ko:'석탄기', en:'Carboniferous', enS:'Carb.', ja:'石炭紀'}, {ko:'고생대', en:'Paleozoic', ja:'古生代'}, '#67A599', true]
+];
+const EONS = [
+  [320, 538.8, {ko:'현생누대', en:'Phanerozoic', enS:'Phan.', ja:'顕生代'}, '#9AD9DD', true],
+  [538.8, 2500, {ko:'원생누대', en:'Proterozoic', enS:'Proter.', ja:'原生代'}, '#F73563', false],
+  [2500, 4000, {ko:'시생누대', en:'Archean', enS:'Arch.', ja:'太古代'}, '#F0047F', false],
+  [4000, 4600, {ko:'명왕누대', en:'Hadean', enS:'Had.', ja:'冥王代'}, '#AE027E', false]
+];
+const SUPER = [
+  [195, 320, {ko:'판게아', en:'Pangaea', ja:'パンゲア'}],
+  [750, 1100, {ko:'로디니아', en:'Rodinia', ja:'ロディニア'}],
+  [1300, 1800, {ko:'컬럼비아', en:'Columbia', ja:'コロンビア'}]
+];
+const EVENTS = [
+  [0, 1, {
+    ko: '오늘날의 대륙 배치',
+    en: 'Present-day continental arrangement',
+    ja: '現在の大陸配置'
+  }],
+  [1, 3, {
+    ko: '약 280만 년 전 파나마 지협이 완성되어 남북 아메리카가 이어짐',
+    en: 'Around 2.8 Ma, the Isthmus of Panama closed, linking North and South America',
+    ja: '約280万年前、パナマ地峡が完成し南北アメリカ大陸が陸続きになる'
+  }],
+  [3, 34, {
+    ko: '약 3400만 년 전 무렵 태즈먼 해협과 드레이크 해협이 열려 남극이 고립됨',
+    en: 'Around 34 Ma, the Tasmanian and Drake passages opened, isolating Antarctica',
+    ja: '約3,400万年前頃、タスマニア海峡とドレーク海峡が開き南極大陸が孤立する'
+  }],
+  [34, 50, {
+    ko: '인도–아시아 충돌이 진행되며 히말라야가 솟아오름. 호주가 남극에서 멀어짐',
+    en: 'India–Asia collision uplifts the Himalayas; Australia drifts away from Antarctica',
+    ja: 'インドとアジアの衝突が進みヒマラヤ山脈が隆起。オーストラリアが南極から離れる'
+  }],
+  [50, 66, {
+    ko: '인도가 빠르게 북상. 약 5000만 년 전 아시아와 충돌 시작(시기는 논쟁 중). 그린란드–유럽 사이 북대서양이 열림(약 5500만 년 전)',
+    en: 'India races northward; collision with Asia begins ~50 Ma (timing debated). The North Atlantic opens between Greenland and Europe (~55 Ma)',
+    ja: 'インドが急速に北上し、約5,000万年前にアジアと衝突開始（時期には議論あり）。約5,500万年前、グリーンランドとヨーロッパの間で北大西洋が開く'
+  }],
+  [66, 88, {
+    ko: '약 8800만 년 전 인도가 마다가스카르에서 떨어져 북상. 6600만 년 전 백악기 말 대멸종',
+    en: 'India rifts from Madagascar (~88 Ma) and heads north; end-Cretaceous mass extinction at 66 Ma',
+    ja: '約8,800万年前、インドがマダガスカルから分離して北上。6,600万年前に白亜紀末の大量絶滅'
+  }],
+  [88, 110, {
+    ko: '남대서양이 북쪽 적도 구간까지 완전히 열림(약 1억 300만 년 전)',
+    en: 'The South Atlantic opens fully across the equatorial gateway (~103 Ma)',
+    ja: '南大西洋が赤道域まで完全に開通する（約1億300万年前）'
+  }],
+  [110, 140, {
+    ko: '남대서양이 남쪽부터 열림(약 1억 3500만~1억 3000만 년 전). 인도가 남극·호주에서 떨어지기 시작',
+    en: 'The South Atlantic unzips from the south (~135–130 Ma); India begins rifting from Antarctica and Australia',
+    ja: '南大西洋が南側から開き始める（約1億3,500万〜1億3,000万年前）。インドが南極・オーストラリアから分離開始'
+  }],
+  [140, 183, {
+    ko: '동곤드와나(남극·인도·호주)와 서곤드와나(아프리카·남아메리카)가 갈라짐. 약 1억 8300만 년 전 카루–페라 화산 활동',
+    en: 'East Gondwana (Antarctica, India, Australia) separates from West Gondwana (Africa, South America); Karoo–Ferrar volcanism (~183 Ma)',
+    ja: '東ゴンドワナ（南極・インド・オーストラリア）と西ゴンドワナ（アフリカ・南米）が分離。約1億8,300万年前にカルー・フェラー火山活動'
+  }],
+  [183, 201, {
+    ko: '중앙 대서양이 열리며 판게아 분열 시작(약 1억 9500만 년 전). 북아메리카가 아프리카에서 멀어짐',
+    en: 'The Central Atlantic opens (~195 Ma), beginning the breakup of Pangaea as North America drifts from Africa',
+    ja: '中央大西洋が開きパンゲアの分裂が始まる（約1億9,500万年前）。北アメリカがアフリカから離れ始める'
+  }],
+  [201, 252, {
+    ko: '초대륙 판게아 시대(트라이아스기). 2억 100만 년 전 중앙대서양 마그마 지역(CAMP) 분출',
+    en: 'Supercontinent Pangaea (Triassic); Central Atlantic Magmatic Province (CAMP) eruptions at 201 Ma',
+    ja: '超大陸パンゲアの時代（三畳紀）。2億100万年前に中央大西洋マグマ地域（CAMP）が大噴火'
+  }],
+  [252, 300, {
+    ko: '판게아 완성. 시베리아가 합류(초기 페름기). 2억 5200만 년 전 페름기 말 대멸종',
+    en: 'Pangaea is assembled as Siberia docks (Early Permian); end-Permian mass extinction at 252 Ma',
+    ja: 'パンゲアが完成し、シベリアが合流（ペルム紀前期）。2億5,200万年前にペルム紀末の大量絶滅'
+  }],
+  [300, 321, {
+    ko: '곤드와나와 로라시아가 충돌해 판게아가 형성됨(약 3억 2천만 년 전)',
+    en: 'Gondwana and Laurasia collide to form Pangaea (~320 Ma)',
+    ja: 'ゴンドワナとローラシアが衝突し、超大陸パンゲアが形成される（約3億2,000万年前）'
+  }]
+];
+
+// ---------- time column ----------
+const tbox = $('time'), tsvg = $('tsvg');
+let geom = {};
+function yUpper(t) { return geom.top + (t / MAXT) * geom.upH; }
+function yLower(t) { return geom.top + geom.upH + geom.gap + ((t - MAXT) / (EARTH - MAXT)) * geom.loH; }
+function yOf(t) { return t <= MAXT ? yUpper(t) : yLower(t); }
+function tOf(y) {
+  const g = geom;
+  if (y <= g.top + g.upH + g.gap / 2) return Math.max(0, Math.min(MAXT, (y - g.top) / g.upH * MAXT));
+  return MAXT + Math.min(1, Math.max(0, (y - g.top - g.upH - g.gap) / g.loH)) * (EARTH - MAXT);
+}
+const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const txt = (x, y, s, o = '') => `<text x="${x}" y="${y}" ${o}>${esc(s)}</text>`;
+
+function drawTime() {
+  const W = tbox.clientWidth, H = tbox.clientHeight;
+  if (!W || !H) return;
+  const narrow = W < 148;
+  const top = 14, bot = 22, gap = 22, avail = H - top - bot - gap;
+  const bx = narrow ? 34 : 40, bw = narrow ? W - 34 - 18 : W - 40 - 30;
+  geom = { W, H, top, gap, upH: avail * UP, loH: avail * (1 - UP), bx, bw };
+  const g = geom, L = tr();
+  const fs = narrow ? 10.5 : 12;
+  let s = `<style>text{font:${fs}px "Hanken Grotesk","Apple SD Gothic Neo","Noto Sans KR","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;fill:#111418}.w{fill:#ffffff;font-weight:600}.m{fill:var(--mute)}.acc{fill:var(--acc);font-weight:600}</style>`;
+  // Upper section: 0..320 Ma (animated periods)
+  for (const [a, b, names, , c, darkText] of PERIODS) {
+    const y0 = yUpper(a), y1 = yUpper(b), h = y1 - y0;
+    const labelStr = (narrow && LANG === 'en' && names.enS) ? names.enS : names[LANG];
+    s += `<rect x="${bx}" y="${y0}" width="${bw}" height="${h}" fill="${c}"><title>${esc(names[LANG])} (${a}–${b} Ma)</title></rect>`;
+    if (h > 14) s += txt(bx + (narrow ? 4 : 6), (y0 + y1) / 2 + fs * 0.35, labelStr, darkText ? '' : 'class="w"');
+  }
+  // Scale break in the clear gap between yUpper(320) and yLower(320)
+  const yb = g.top + g.upH + g.gap / 2;
+  s += `<path d="M${bx - 4} ${yb - 4}l${bw + 8} -4M${bx - 4} ${yb + 4}l${bw + 8} -4" stroke="var(--mute)" stroke-width="1.3" fill="none"/>`;
+  // Lower section: 320..4600 Ma (eons, cleanly below the gap!)
+  for (const [a, b, names, c, darkText] of EONS) {
+    const y0 = yLower(a), y1 = yLower(b), h = y1 - y0;
+    const labelStr = (narrow && LANG === 'en' && names.enS) ? names.enS : names[LANG];
+    s += `<rect x="${bx}" y="${y0}" width="${bw}" height="${h}" fill="${c}"><title>${esc(names[LANG])} (${a}–${b} Ma)</title></rect>`;
+    if (h > 14) {
+      const ty = (a === 538.8 && !narrow) ? y1 - 6 : (y0 + y1) / 2 + fs * 0.35;
+      s += txt(bx + (narrow ? 4 : 6), ty, labelStr, darkText ? '' : 'class="w"');
+    }
+  }
+  // Supercontinent brackets (right side)
+  const sx = bx + bw + 4;
+  for (const [a, b, names] of SUPER) {
+    const y0 = a <= MAXT ? yUpper(a) : yLower(a);
+    const y1 = b <= MAXT ? yUpper(b) : yLower(b);
+    const isTall = (y1 - y0) > 55;
+    if (narrow && !isTall) continue; // avoid unlabeled mystery brackets on narrow screens
+    s += `<path d="M${sx} ${y0}h4V${y1}h-4" stroke="var(--acc)" stroke-width="1.6" fill="none"/>`;
+    if (isTall) {
+      const lx = sx + (narrow ? 10 : 12), ly = (y0 + y1) / 2;
+      s += `<text x="${lx}" y="${ly}" transform="rotate(90 ${lx} ${ly})" text-anchor="middle" class="acc" style="font-size:${narrow ? 10 : 11.5}px">${esc(names[LANG])}</text>`;
+    } else {
+      s += `<text x="${bx + bw - 5}" y="${(y0 + y1) / 2 + 4}" text-anchor="end" class="w" style="font-size:10.5px">${esc(names[LANG])}</text>`;
+    }
+  }
+  // Ticks (left side)
+  const ticks = [[0, L.tickNow], [66, '66'], [145, '145'], [201, '201'], [252, '252'], [320, '320'], [1000, '1000'], [2500, '2500'], [4600, '4600']];
+  for (const [t, l] of ticks) {
+    const y = yOf(t);
+    s += `<path d="M${bx - 4} ${y}h4" stroke="var(--mute)"/>` + txt(bx - 6, y + 3.5, l, `class="m" text-anchor="end" style="font-size:${narrow ? 10 : 11}px"`);
+  }
+  s += txt(bx - 6, H - 3, L.tickUnit, `class="m" text-anchor="end" style="font-size:${narrow ? 9.5 : 10.5}px"`);
+  s += txt(bx + bw / 2, yLower(4600) + 15, L.earthBirth, `class="m" text-anchor="middle" style="font-size:${narrow ? 10 : 11}px"`);
+  // Playhead
+  s += `<g id="ph"><path id="phl" stroke="var(--ink)" stroke-width="2.5"/><circle id="phc" r="7" fill="var(--bg)" stroke="var(--ink)" stroke-width="2.5"/></g>`;
+  tsvg.innerHTML = s;
+  placeHead();
+}
+
+function placeHead() {
+  const g = geom; if (!g.W) return;
+  const y = yOf(T), l = $('phl'), c = $('phc'); if (!l) return;
+  l.setAttribute('d', `M${g.bx - 6} ${y}h${g.bw + 12}`);
+  c.setAttribute('cx', g.bx + g.bw / 2); c.setAttribute('cy', y);
+  tbox.setAttribute('aria-valuenow', Math.round(T));
+}
+new ResizeObserver(drawTime).observe(tbox);
+
+// ---------- globe ----------
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+const globe = new THREE.Group(); scene.add(globe);
+let GW = 256, GH = 128;
+const mk = () => {
+  const t = new THREE.DataTexture(new Uint8Array(GW * GH * 4), GW, GH, THREE.RGBAFormat);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t;
+};
+let texA, texB;
+const mat = new THREE.ShaderMaterial({
+  uniforms: {
+    a: { value: null }, b: { value: null }, f: { value: 0 }, cw: { value: 1 },
+    cSea: { value: new THREE.Color('#81d8d0') },
+    cCrust: { value: new THREE.Color('#fbecb2') },
+    cLand: { value: new THREE.Color('#f6d32d') }
+  },
+  vertexShader: `varying vec2 vUv;varying vec3 vN;void main(){vUv=uv;vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader: `uniform sampler2D a,b;uniform float f,cw;uniform vec3 cSea,cCrust,cLand;varying vec2 vUv;varying vec3 vN;
+    vec3 col(float k){return k>0.75?cLand:(k>0.25?mix(cSea,cCrust,cw):cSea);}
+    void main(){vec3 c=mix(col(texture2D(a,vUv).r),col(texture2D(b,vUv).r),f);float l=.80+.28*max(dot(vN,normalize(vec3(-.5,.45,.8))),0.);gl_FragColor=vec4(c*l,1.);
+    #include <colorspace_fragment>
+    }`
+});
+const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), mat);
+sphere.rotation.y = -Math.PI / 2;
+globe.add(sphere);
+const D2R = Math.PI / 180;
+const xyz = (lon, lat, r) => { lon *= D2R; lat *= D2R; return [r * Math.cos(lat) * Math.sin(lon), r * Math.sin(lat), r * Math.cos(lat) * Math.cos(lon)]; };
+const coastG = new THREE.BufferGeometry(), coast = new THREE.LineSegments(coastG, new THREE.LineBasicMaterial({ color: '#1b2a33' }));
+globe.add(coast);
+const gp = [];
+for (let la = -75; la <= 75; la += 15) for (let lo = -180; lo < 180; lo += 2) gp.push(...xyz(lo, la, 1.0008), ...xyz(lo + 2, la, 1.0008));
+for (let lo = -180; lo < 180; lo += 15) for (let la = -90; la < 90; la += 2) gp.push(...xyz(lo, la, 1.0008), ...xyz(lo, la + 2, 1.0008));
+const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
+const grat = new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: .55 }));
+grat.visible = false; globe.add(grat);
+
+// ---------- dirty flag ----------
+let dirty = true;
+const markDirty = () => { dirty = true; };
+
+// ---------- frames ----------
+let FR = null, cache = new Map();
+function mask(i) {
+  if (cache.has(i)) return cache.get(i);
+  const a = atob(FR[i][0]), b = atob(FR[i][1]), m = new Uint8Array(GW * GH);
+  for (let k = 0; k < GW * GH; k++) { const s = 7 - (k & 7); m[k] = ((b.charCodeAt(k >> 3) >> s) & 1) ? 2 : ((a.charCodeAt(k >> 3) >> s) & 1); }
+  if (cache.size > 40) cache.delete(cache.keys().next().value);
+  cache.set(i, m); return m;
+}
+function paint(tex, i) {
+  const m = mask(i), d = tex.image.data;
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const o = ((GH - 1 - y) * GW + x) * 4; d[o] = m[y * GW + x] * 127; d[o + 1] = 0; d[o + 2] = 0; d[o + 3] = 255;
+  }
+  tex.needsUpdate = true;
+}
+let posBuf, ia = -1, ib = -1, io = -1;
+function outline(i, lim) {
+  const m = mask(i), P = posBuf; let n = 0;
+  const gx = x => x / GW * 360 - 180, gy = y => 90 - y / GH * 180, R = 1.0015;
+  const put = (lo, la) => { const v = xyz(lo, la, R); P[n++] = v[0]; P[n++] = v[1]; P[n++] = v[2]; };
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const v = m[y * GW + x] >= lim;
+    if (y > 0 && v !== (m[(y - 1) * GW + x] >= lim)) { put(gx(x), gy(y)); put(gx(x + 1), gy(y)); }
+    const xl = (x + GW - 1) % GW;
+    if (v !== (m[y * GW + xl] >= lim)) { put(gx(x), gy(y)); put(gx(x), gy(y + 1)); }
+  }
+  coastG.attributes.position.needsUpdate = true; coastG.setDrawRange(0, n / 3); coastG.computeBoundingSphere();
+}
+function show(t) {
+  if (!FR) return;
+  const a = Math.floor(t), b = Math.min(MAXT, a + 1), f = t - a;
+  if (a !== ia) { paint(texA, a); ia = a; }
+  if (b !== ib) { paint(texB, b); ib = b; }
+  mat.uniforms.f.value = f;
+  const w = Math.min(1, t / 2); mat.uniforms.cw.value = w;
+  const o = Math.round(t), lim = w < 0.5 ? 2 : 1, key = o * 4 + lim;
+  if (key !== io) { outline(o, lim); io = key; }
+  markDirty();
+}
+
+// ---------- labels ----------
+function ageText(t) {
+  const r = Math.round(t), L = tr();
+  if (r === 0) return L.presentAge;
+  return L.ageFmt(r);
+}
+function label(t) {
+  $('age').textContent = ageText(t);
+  const p = PERIODS.find(([a, b]) => t >= a && t < b) || PERIODS[PERIODS.length - 1];
+  $('per').textContent = `${Math.round(t)} Ma · ${p[2][LANG]} · ${p[3][LANG]}`;
+  const e = EVENTS.find(([a, b]) => t >= a && t < b) || EVENTS[EVENTS.length - 1];
+  $('ev').textContent = e[2][LANG];
+}
+
+// ---------- state & playback ----------
+let T = MAXT, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches, speed = 1, spin = false, hintActive = false;
+const hint = $('hint');
+function setT(t, fromUser) {
+  if (t > MAXT) { hintActive = true; hint.textContent = tr().hintLimit; t = MAXT; }
+  else if (fromUser) { hintActive = false; hint.textContent = ''; }
+  T = t; placeHead(); label(T); show(T); markDirty();
+}
+const playBtn = $('play');
+function setPlay(p) {
+  playing = p;
+  playBtn.setAttribute('aria-pressed', p);
+  const L = tr();
+  playBtn.textContent = p ? L.pause : (T <= 0 ? L.replay : L.play);
+  markDirty();
+}
+playBtn.onclick = () => { if (!playing && T <= 0) setT(MAXT, true); setPlay(!playing); };
+$('restart').onclick = () => { setT(MAXT, true); setPlay(true); };
+document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => {
+  speed = +b.dataset.sp;
+  document.querySelectorAll('[data-sp]').forEach(o => o.setAttribute('aria-pressed', o === b));
+});
+$('spin').onclick = e => { spin = !spin; e.currentTarget.setAttribute('aria-pressed', spin); markDirty(); };
+$('grat').onclick = e => { grat.visible = !grat.visible; e.currentTarget.setAttribute('aria-pressed', grat.visible); markDirty(); };
+
+// time column drag + keys
+let tdrag = false;
+const tFromEvent = e => { const r = tbox.getBoundingClientRect(); return tOf(e.clientY - r.top); };
+tbox.addEventListener('pointerdown', e => {
+  tdrag = true; try { tbox.setPointerCapture(e.pointerId); } catch {}
+  setPlay(false); setT(tFromEvent(e), true);
+});
+tbox.addEventListener('pointermove', e => { if (tdrag) setT(tFromEvent(e), true); });
+tbox.addEventListener('pointerup', () => tdrag = false);
+tbox.addEventListener('pointercancel', () => tdrag = false);
+tbox.addEventListener('keydown', e => {
+  const k = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10, Home: -999, End: 999 }[e.key];
+  if (k === undefined) return;
+  e.preventDefault(); setPlay(false); setT(Math.max(0, Math.min(MAXT, Math.round(T) + k)), true);
+});
+
+// globe drag / zoom (responsive zoomRatio!)
+let lon0 = 20, lat0 = 10, vLon = 0, vLat = 0, fit = 4.4, zoomRatio = 1, dist = 4.4;
+const pts = new Map(); let pinch = 0;
+let dotsMat = null;
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  const dpr = Math.min(devicePixelRatio, 2);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  fit = 1.16 / Math.sin(15 * D2R) / Math.min(1, camera.aspect) * 0.98;
+  dist = Math.max(1.35, Math.min(fit * 1.6, fit * zoomRatio));
+  camera.position.z = dist;
+  camera.updateProjectionMatrix();
+  if (dotsMat) dotsMat.uniforms.uSize.value = 10 * dpr;
+  markDirty();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+const isUiOverlay = target => !!(target && target.closest && target.closest('.follow, button, a'));
+stage.addEventListener('pointerdown', e => {
+  if (isUiOverlay(e.target)) return;
+  try { stage.setPointerCapture(e.pointerId); } catch {}
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  vLon = vLat = 0;
+  downAt = { x: e.clientX, y: e.clientY };
+});
+stage.addEventListener('pointermove', e => {
+  if (pts.has(e.pointerId)) {
+    const p = pts.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) {
+      const k = 60 / stage.clientHeight * (dist - 1);
+      vLon = -dx * k; vLat = dy * k;
+      lon0 += vLon; lat0 = Math.max(-90, Math.min(90, lat0 + vLat));
+      markDirty();
+    } else if (pts.size === 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch) zoom(pinch / d); pinch = d;
+    }
+    return;
+  }
+  if (!pts.size && !isUiOverlay(e.target)) {
+    const i = pickCap(e.clientX, e.clientY);
+    if (i !== hoverI || i >= 0) setHover(i, e.clientX, e.clientY);
+  }
+});
+const onPointerUp = e => {
+  const wasDragging = pts.has(e.pointerId);
+  pts.delete(e.pointerId);
+  if (pts.size < 2) pinch = 0;
+  if (!wasDragging || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) { downAt = null; return; }
+  downAt = null;
+  if (isUiOverlay(e.target)) return;
+  const i = pickCap(e.clientX, e.clientY);
+  if (i >= 0) { togglePlant(i); setHover(i, e.clientX, e.clientY); }
+  else setHover(-1);
+};
+stage.addEventListener('pointerup', onPointerUp);
+stage.addEventListener('pointercancel', onPointerUp);
+stage.addEventListener('pointerleave', () => { if (!pts.size) setHover(-1); });
+stage.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0015)); }, { passive: false });
+function zoom(f) {
+  dist = Math.max(1.35, Math.min(fit * 1.6, dist * f));
+  zoomRatio = dist / fit;
+  camera.position.z = dist;
+  markDirty();
+}
+
+// ---------- capitals: GPU horizon-culled crisp dots + planted flags & tracks ----------
+let CAPS = null, CPOS = null, CMAX = 320, flags = [], bordersObj = null, capsOn = true, hoverI = -1, lastI = -1, downAt = null, dots = null, dotBuf = null;
+let lastCapT = -1, lastFollowStr = '', lastPopKey = '';
+const planted = new Set(), tracks = new Map();
+const pop = $('pop'), followBox = $('follow'), followTxt = $('followTxt'), unplantBtn = $('unplant'), capBtn = $('caps');
+const trackLineMat = new THREE.LineBasicMaterial({ color: '#c2185b' });
+const trackDotGeo = new THREE.SphereGeometry(0.011, 16, 12);
+const trackDotMat = new THREE.MeshBasicMaterial({ color: '#c2185b' });
+
+// Prevent stage pointer handlers from interfering with the follow bar
+followBox.addEventListener('pointerdown', e => e.stopPropagation());
+followBox.addEventListener('pointerup', e => e.stopPropagation());
+unplantBtn.onclick = () => {
+  for (const k of [...planted]) togglePlant(k);
+  setHover(-1);
+  markDirty();
+};
+
+const capName = c => LANG === 'ko' ? c.capKo : (LANG === 'ja' ? c.capJa : c.cap);
+const ctryName = c => LANG === 'ko' ? c.ko : (LANG === 'ja' ? c.ja : c.en);
+const capNote = c => LANG === 'ko' ? c.noteKo : (LANG === 'ja' ? c.noteJa : c.noteEn);
+
+function capLL(i, t) {
+  const a = Math.floor(t), b = Math.min(CMAX, a + 1), f = t - a, o = i * (CMAX + 1) * 2;
+  const la0 = CPOS[o + a * 2] / 100, lo0 = CPOS[o + a * 2 + 1] / 100, la1 = CPOS[o + b * 2] / 100;
+  let lo1 = CPOS[o + b * 2 + 1] / 100;
+  if (lo1 - lo0 > 180) lo1 -= 360; if (lo1 - lo0 < -180) lo1 += 360;
+  let lo = lo0 + (lo1 - lo0) * f;
+  if (lo > 180) lo -= 360; if (lo < -180) lo += 360;
+  return [la0 + (la1 - la0) * f, lo];
+}
+const FW = 48, FH = 36, COLS = 16;
+const FLAG_H = 0.036, FLAG_W = FLAG_H * 64 / 72;
+
+function buildFlags(img) {
+  CAPS.forEach((c, i) => {
+    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 72; const x = cv.getContext('2d');
+    x.fillStyle = '#1b2a33'; x.fillRect(4, 6, 4, 64); x.beginPath(); x.arc(6, 68, 4, 0, 7); x.fill(); x.fillRect(8, 5, 52, 40);
+    x.drawImage(img, (i % COLS) * FW, Math.floor(i / COLS) * FH, FW, FH, 10, 7, 48, 36);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true, sizeAttenuation: false }));
+    sp.center.set(6 / 64, 4 / 72); sp.renderOrder = 6; sp.visible = false; sp.userData.i = i;
+    globe.add(sp); flags.push(sp);
+  });
+  // Crisp GPU-drawn capital dots with smooth horizon fade (fixes depth-buffer half-moon clipping!)
+  dotBuf = new Float32Array(CAPS.length * 3);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(dotBuf, 3));
+  dotsMat = new THREE.ShaderMaterial({
+    uniforms: { uSize: { value: 10 * renderer.getPixelRatio() } },
+    vertexShader: `uniform float uSize;varying float vVis;
+      void main(){
+        vec4 mv=modelViewMatrix*vec4(position,1.0);
+        vec3 n=normalize(normalMatrix*normalize(position));
+        vec3 toCam=normalize(-mv.xyz);
+        vVis=smoothstep(0.02,0.10,dot(n,toCam));
+        gl_Position=projectionMatrix*mv;
+        gl_PointSize=vVis>0.01?uSize:0.0;
+      }`,
+    fragmentShader: `varying float vVis;
+      void main(){
+        if(vVis<0.01)discard;
+        float r=length(gl_PointCoord-vec2(0.5));
+        if(r>0.48)discard;
+        float core=1.0-smoothstep(0.25,0.31,r);
+        float edge=1.0-smoothstep(0.41,0.48,r);
+        vec3 col=mix(vec3(1.0),vec3(0.761,0.094,0.357),core);
+        gl_FragColor=vec4(col,edge*vVis);
+      }`,
+    transparent: true, depthTest: false, depthWrite: false
+  });
+  dots = new THREE.Points(g, dotsMat); dots.renderOrder = 4; globe.add(dots);
+  lastCapT = -1;
+  markDirty();
+}
+
+const tmpV = new THREE.Vector3(), camV = new THREE.Vector3();
+const fmtLL = (la, lo) => `${Math.abs(la).toFixed(1)}°${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(1)}°${lo >= 0 ? 'E' : 'W'}`;
+const front = p => {
+  tmpV.set(p[0], p[1], p[2]); globe.localToWorld(tmpV);
+  camV.copy(camera.position).sub(tmpV);
+  return tmpV.dot(camV) / tmpV.length() / camV.length() > 0.08;
+};
+
+function updateFlags() {
+  if (!CAPS) return;
+  dots.visible = capsOn;
+  const timeChanged = T !== lastCapT;
+  if (timeChanged) {
+    for (let i = 0; i < CAPS.length; i++) {
+      const [la, lo] = capLL(i, T);
+      dotBuf.set(xyz(lo, la, 1.003), i * 3);
+    }
+    dots.geometry.attributes.position.needsUpdate = true;
+    for (const [i, o] of tracks) {
+      const [la, lo] = capLL(i, T), p = xyz(lo, la, 1.004);
+      o.dot.position.set(p[0], p[1], p[2]);
+    }
+    lastCapT = T;
+  }
+  for (let i = 0; i < CAPS.length; i++) {
+    const sp = flags[i];
+    if (!capsOn || !planted.has(i)) { sp.visible = false; continue; }
+    const p = [dotBuf[i * 3], dotBuf[i * 3 + 1], dotBuf[i * 3 + 2]];
+    sp.visible = front(p);
+    if (sp.visible) {
+      sp.position.set(p[0], p[1], p[2]);
+      const k = i === hoverI ? 1.25 : 1;
+      sp.scale.set(FLAG_W * k, FLAG_H * k, 1);
+    }
+  }
+  if (bordersObj) {
+    bordersObj.visible = capsOn && T < 1;
+    bordersObj.material.opacity = 0.85 * (1 - T);
+  }
+  const showFollow = capsOn && planted.size > 0;
+  followBox.hidden = !showFollow;
+  if (showFollow) {
+    const i = planted.has(lastI) ? lastI : [...planted].pop();
+    const [la, lo] = capLL(i, T);
+    const txtStr = tr().followFmt(planted.size, capName(CAPS[i]), fmtLL(la, lo));
+    if (txtStr !== lastFollowStr) { followTxt.textContent = txtStr; lastFollowStr = txtStr; }
+  }
+  if (hoverI >= 0) fillPop(hoverI);
+}
+
+function fillPop(i) {
+  const popKey = `${i}|${Math.round(T * 10)}|${planted.has(i) ? 1 : 0}|${LANG}`;
+  if (popKey === lastPopKey) return;
+  lastPopKey = popKey;
+  const c = CAPS[i], [la, lo] = capLL(i, T), old = T > c.from + 0.5, L = tr();
+  const n = capNote(c);
+  let note = n ? `<div class="note">${esc(n)}</div>` : '';
+  if (old) note += `<div class="note">${esc(L.noteFrom(c.from))}</div>`;
+  if (c.kind === 'ocean' && T > 0.5) note += `<div class="note">${esc(L.noteOcean)}</div>`;
+  const bx = -(i % COLS) * FW, by = -Math.floor(i / COLS) * FH;
+  const subCtry = LANG === 'en' ? '' : `<div class="sub">${esc(c.en)}</div>`;
+  const capEnSuffix = LANG === 'en' ? '' : ` · ${esc(c.cap)}`;
+  const posLbl = T < 0.5 ? L.posPresent : L.posPast(ageText(T));
+  pop.innerHTML = `<div class="fl" style="background-position:${bx}px ${by}px"></div><b>${esc(ctryName(c))}</b>${subCtry}` +
+    `<div class="cap">${esc(L.capLabel)} <span>${esc(capName(c))}</span>${capEnSuffix}</div>` +
+    `<div class="pos">${esc(posLbl)}: ${fmtLL(la, lo)}</div>${note}` +
+    `<div class="tip">${esc(planted.has(i) ? L.tipUnplant : L.tipPlant)}</div>`;
+}
+
+function pickCap(cx, cy) {
+  if (!capsOn || !CAPS) return -1;
+  const r = stage.getBoundingClientRect(), mx = cx - r.left, my = cy - r.top;
+  let best = -1, bd = 13 * 13;
+  const fh = FLAG_H * r.height / (2 * Math.tan(15 * D2R)), fw = fh * 64 / 72;
+  for (let i = 0; i < CAPS.length; i++) {
+    const p = [dotBuf[i * 3], dotBuf[i * 3 + 1], dotBuf[i * 3 + 2]];
+    if (!front(p)) continue;
+    tmpV.set(p[0], p[1], p[2]); globe.localToWorld(tmpV); tmpV.project(camera);
+    const sx = (tmpV.x + 1) / 2 * r.width, sy = (1 - tmpV.y) / 2 * r.height;
+    let d = (sx - mx) ** 2 + (sy - my) ** 2;
+    if (planted.has(i) && mx >= sx - 6 && mx <= sx + fw && my >= sy - fh - 4 && my <= sy + 6) d = Math.min(d, 4);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+
+function placePop(cx, cy) {
+  const r = stage.getBoundingClientRect();
+  let x = cx - r.left + 16, y = cy - r.top + 16;
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  if (x + w > r.width - 8) x = cx - r.left - w - 16;
+  if (y + h > r.height - 8) y = cy - r.top - h - 16;
+  pop.style.left = Math.max(8, x) + 'px'; pop.style.top = Math.max(8, y) + 'px';
+}
+
+function setHover(i, cx, cy) {
+  const changed = i !== hoverI;
+  hoverI = i;
+  if (i < 0) { pop.hidden = true; lastPopKey = ''; if (changed) markDirty(); return; }
+  fillPop(i); pop.hidden = false; placePop(cx, cy);
+  if (changed) markDirty();
+}
+
+function togglePlant(i) {
+  if (planted.has(i)) {
+    planted.delete(i);
+    const o = tracks.get(i);
+    globe.remove(o.line); globe.remove(o.dot);
+    o.line.geometry.dispose();
+    tracks.delete(i);
+    lastFollowStr = ''; lastPopKey = '';
+    markDirty();
+    return;
+  }
+  planted.add(i); lastI = i;
+  const P = [];
+  for (let t = 0; t < CMAX; t++) {
+    const a = capLL(i, t), b = capLL(i, t + 1);
+    P.push(...xyz(a[1], a[0], 1.0025), ...xyz(b[1], b[0], 1.0025));
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  const line = new THREE.LineSegments(g, trackLineMat);
+  const dot = new THREE.Mesh(trackDotGeo, trackDotMat);
+  const [la, lo] = capLL(i, T);
+  dot.position.set(...xyz(lo, la, 1.004));
+  globe.add(line); globe.add(dot);
+  tracks.set(i, { line, dot });
+  lastFollowStr = ''; lastPopKey = '';
+  markDirty();
+}
+
+capBtn.onclick = () => {
+  capsOn = !capsOn;
+  capBtn.setAttribute('aria-pressed', capsOn);
+  for (const [, o] of tracks) o.line.visible = o.dot.visible = capsOn;
+  if (!capsOn) setHover(-1);
+  markDirty();
+};
+
+async function loadCaps() {
+  const [cj, bj, img] = await Promise.all([
+    fetch('capitals.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+    fetch('borders.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+    new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = 'flags.png'; })
+  ]);
+  CAPS = cj.caps; CMAX = cj.max;
+  const bin = atob(cj.pos), u = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+  CPOS = new Int16Array(u.buffer);
+  buildFlags(img);
+  const P = [];
+  for (const l of bj) for (let k = 0; k < l.length - 1; k++) P.push(...xyz(l[k][0], l[k][1], 1.0018), ...xyz(l[k + 1][0], l[k + 1][1], 1.0018));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  bordersObj = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#5a4a12', transparent: true, opacity: .85 }));
+  bordersObj.visible = false; globe.add(bordersObj);
+  markDirty();
+}
+
+// ---------- apply language ----------
+let capsFailed = false, loadFailed = false;
+function applyLang(lang) {
+  LANG = lang;
+  try { localStorage.setItem('grid-globe-lang', lang); } catch {}
+  document.documentElement.lang = lang;
+  const L = tr();
+  document.title = L.docTitle;
+  $('navHome').textContent = L.navHome;
+  $('navDrift').textContent = L.navDrift;
+  $('navGlobe').textContent = L.navGlobe;
+  $('title').textContent = L.title;
+  $('subtitle').textContent = L.subtitle;
+  tbox.setAttribute('aria-label', L.sliderLabel);
+  $('legLand').textContent = L.legLand;
+  $('legCrust').textContent = L.legCrust;
+  $('legSea').textContent = L.legSea;
+  $('restart').textContent = L.restart;
+  $('lblSpeed').textContent = L.lblSpeed;
+  $('lblView').textContent = L.lblView;
+  $('spin').textContent = L.spin;
+  $('grat').textContent = L.grat;
+  capBtn.textContent = capsFailed ? L.capsErr : L.caps;
+  unplantBtn.textContent = L.unplant;
+  $('srcBox').innerHTML = L.srcHtml + REFS_HTML;
+  if (hintActive) hint.textContent = L.hintLimit;
+  const loadEl = $('load');
+  if (loadEl) loadEl.textContent = loadFailed ? L.loadErr : L.loading('');
+  setPlay(playing);
+  label(T);
+  drawTime();
+  lastFollowStr = ''; lastPopKey = '';
+  document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang));
+  markDirty();
+}
+document.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => applyLang(b.dataset.lang));
+
+// ---------- render loop (idle-aware) ----------
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  let active = dirty;
+  if (FR && playing && !tdrag) {
+    let t = T - 15 * speed * dt;
+    if (t <= 0) { t = 0; setT(0); setPlay(false); }
+    else setT(t);
+    active = true;
+  }
+  if (!pts.size) {
+    if (Math.abs(vLon) > 0.001 || Math.abs(vLat) > 0.001) {
+      lon0 += vLon; lat0 = Math.max(-90, Math.min(90, lat0 + vLat));
+      vLon *= 0.93; vLat *= 0.93;
+      active = true;
+    } else {
+      vLon = vLat = 0;
+    }
+    if (spin && hoverI < 0 && Math.abs(vLon) < 0.02) {
+      lon0 += 0.1;
+      active = true;
+    }
+  }
+  if (active) {
+    dirty = false;
+    globe.rotation.set(lat0 * D2R, -lon0 * D2R, 0, 'XYZ');
+    globe.updateMatrixWorld();
+    updateFlags();
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(tick);
+}
+
+applyLang(LANG);
+
+// ---------- load data ----------
+(async () => {
+  const load = $('load');
+  try {
+    const res = await fetch('frames.json');
+    if (!res.ok) throw new Error(res.status);
+    const rd = res.body.getReader(), parts = []; let got = 0;
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      parts.push(value); got += value.length;
+      load.textContent = tr().loading((got / 1048576).toFixed(1));
+    }
+    const buf = new Uint8Array(got); let o = 0;
+    for (const p of parts) { buf.set(p, o); o += p.length; }
+    const J = JSON.parse(new TextDecoder().decode(buf));
+    GW = J.W; GH = J.H; FR = J.frames;
+    texA = mk(); texB = mk();
+    mat.uniforms.a.value = texA; mat.uniforms.b.value = texB;
+    posBuf = new Float32Array(GW * GH * 12);
+    coastG.setAttribute('position', new THREE.BufferAttribute(posBuf, 3));
+    load.remove(); setT(T); setPlay(playing);
+    loadCaps().catch(() => { capsFailed = true; capBtn.disabled = true; capBtn.textContent = tr().capsErr; });
+  } catch {
+    loadFailed = true;
+    load.textContent = tr().loadErr;
+  }
+  requestAnimationFrame(tick);
+})();
+}
+</script>
+</body>
+</html>
