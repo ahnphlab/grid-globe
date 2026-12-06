@@ -41,6 +41,62 @@ enum CloudPreset: String, CaseIterable, Identifiable {
     }
 }
 
+/// 3-way Continent & Terrain Rendering Style:
+/// - stepped: rectilinear Grid Globe cells preserved from the earliest birth of continents
+/// - curved: realistic smooth curved coastlines without 3D elevation displacement
+/// - relief: realistic 3D topographic relief with elevation contour lines (등고선), mountain displacement & bathymetry
+enum ContinentStyle: String, CaseIterable, Identifiable {
+    case stepped
+    case curved
+    case relief
+
+    var id: String { rawValue }
+
+    var shaderIndex: Float {
+        switch self {
+        case .stepped: return 0.0
+        case .curved:  return 1.0
+        case .relief:  return 2.0
+        }
+    }
+
+    var sfSymbol: String {
+        switch self {
+        case .stepped: return "square.grid.2x2"
+        case .curved:  return "globe.americas"
+        case .relief:  return "mountain.2.fill"
+        }
+    }
+
+    func shortLabel(_ lang: AppLang) -> String {
+        switch (self, lang) {
+        case (.stepped, .ko): return "직선"
+        case (.stepped, .en): return "Grid"
+        case (.stepped, .ja): return "直線"
+        case (.curved, .ko):  return "곡선외곽"
+        case (.curved, .en):  return "Curved"
+        case (.curved, .ja):  return "曲線輪郭"
+        case (.relief, .ko):  return "사실적 지형"
+        case (.relief, .en):  return "Relief"
+        case (.relief, .ja):  return "リアル地形"
+        }
+    }
+
+    func fullLabel(_ lang: AppLang) -> String {
+        switch (self, lang) {
+        case (.stepped, .ko): return "직선 대륙 (그리드 방식 고수)"
+        case (.stepped, .en): return "Stepped Grid Continents (All Eras)"
+        case (.stepped, .ja): return "直線大陸（グリッド方式）"
+        case (.curved, .ko):  return "사실적 곡선 외곽"
+        case (.curved, .en):  return "Realistic Curved Coastline"
+        case (.curved, .ja):  return "リアル曲線輪郭"
+        case (.relief, .ko):  return "사실적 지형 (등고선 · 3D 높낮이)"
+        case (.relief, .en):  return "Realistic Relief (Contours & 3D Elevation)"
+        case (.relief, .ja):  return "リアル地形（等高線・3D起伏）"
+        }
+    }
+}
+
 struct GeoPeriod: Identifiable {
     let id: Int
     let start: Double

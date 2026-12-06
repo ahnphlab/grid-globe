@@ -262,12 +262,8 @@ struct ContentView: View {
                                         .foregroundStyle(.primary.opacity(0.9))
                                         .frame(maxWidth: 300, alignment: .leading)
 
-                                    HStack(spacing: 10) {
-                                        legendDot(Color(hex: 0xF6D32D), state.l10n.legLand)
-                                        legendDot(Color(hex: 0xFBECB2), state.l10n.legCrust)
-                                        legendDot(Color(hex: 0x81D8D0), state.l10n.legSea)
-                                    }
-                                    .padding(.top, 3)
+                                    continentStyleLegend
+                                        .padding(.top, 3)
                                 } else {
                                     let m = CosmicCatalog.nearestMilestone(to: state.cosmicTimeGa)
                                     Text("\(CosmicCatalog.shortGaTag(state.cosmicTimeGa)) · \(m.title(state.lang))")
@@ -345,6 +341,10 @@ struct ContentView: View {
                                 .allowsHitTesting(false)
                         }
 
+                        if state.mode == .globe || (state.mode == .drift && state.cosmicScale <= 0.35) {
+                            continentStylePickerPill
+                        }
+
                         bottomControlPill
                             .padding(.bottom, 14)
                     }
@@ -360,6 +360,87 @@ struct ContentView: View {
                 .environment(\.colorScheme, overlayScheme)
             }
         }
+    }
+
+    @ViewBuilder
+    private var continentStyleLegend: some View {
+        let l10n = state.l10n
+        switch state.continentStyle {
+        case .stepped:
+            HStack(spacing: 10) {
+                legendDot(Color(hex: 0xF6D32D), l10n.legLand)
+                legendDot(Color(hex: 0xFBECB2), l10n.legCrust)
+                legendDot(Color(hex: 0x81D8D0), l10n.legSea)
+            }
+        case .curved:
+            HStack(spacing: 10) {
+                legendDot(Color(hex: 0xD8D47C), l10n.pick("곡선 대륙", "Curved Land", "曲線大陸"))
+                legendDot(Color(hex: 0x72D1CE), l10n.legCrust)
+                legendDot(Color(hex: 0x2F85A3), l10n.legSea)
+            }
+        case .relief:
+            VStack(alignment: .leading, spacing: 3) {
+                LinearGradient(
+                    colors: [
+                        Color(hex: 0x0A2444), Color(hex: 0x2F85A3), Color(hex: 0x58BFC4),
+                        Color(hex: 0x488649), Color(hex: 0xB8AD6A), Color(hex: 0xA87A52), Color(hex: 0xF4F8FC)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 210, height: 6)
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5))
+
+                HStack(spacing: 0) {
+                    Text(l10n.pick("심해", "Abyss", "深海"))
+                    Spacer()
+                    Text(l10n.pick("평야", "Plains", "平野"))
+                    Spacer()
+                    Text(l10n.pick("고원·산맥", "Mountains", "山脈"))
+                    Spacer()
+                    Text(l10n.pick("만년설 · 등고선", "Peaks · Contours", "万年雪・等高線"))
+                }
+                .font(.system(size: 8.8))
+                .foregroundStyle(.secondary)
+                .frame(width: 210)
+            }
+        }
+    }
+
+    private var continentStylePickerPill: some View {
+        let lang = state.lang
+        return HStack(spacing: 3) {
+            ForEach(ContinentStyle.allCases) { style in
+                let active = (state.continentStyle == style)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        state.continentStyle = style
+                    }
+                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: style.sfSymbol)
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(style.shortLabel(lang))
+                            .font(.system(size: 11, weight: active ? .bold : .medium))
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        active ? accentColor : Color.clear,
+                        in: Capsule()
+                    )
+                    .foregroundStyle(active ? Color.white : Color.primary.opacity(0.86))
+                }
+                .buttonStyle(.plain)
+                .help(style.fullLabel(lang))
+            }
+        }
+        .padding(3.5)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.11), lineWidth: 1))
+        .shadow(color: Color.black.opacity(effectiveDark ? 0.34 : 0.10), radius: 12, y: 4)
     }
 
     private func legendDot(_ color: Color, _ label: String) -> some View {

@@ -13,6 +13,7 @@ struct Uniforms {
     float4 viewport;       // x = widthPx, y = heightPx, z = dotSizePx, w = flagHeightPx
     float4 cosmic;         // x = moodId (0..8), y = moodIntensity (0..1), z = cosmicTimeGa, w = centerOffsetNDC
     float4 cosmicZoom;     // x = cosmicScale (0..8), y = genesisLinked (0|1), z = spaceDarkness (0..1), w = earthFade (0..1)
+    float4 terrainParams;  // x = styleId (0=stepped, 1=curved, 2=relief), y = presentBlend (0..1), z = reliefAmp, w = contourStrength
 };
 
 struct CosmicObjectUniforms {
@@ -314,7 +315,7 @@ fragment float4 skyFrag(SkyOut in [[stage_in]], constant Uniforms& u [[buffer(0)
 }
 
 // ============================================================================
-// 2. Globe Surface Shader (Verified Stepped Grid + Conceptual Deep-Time Moods)
+// 2. Globe Surface Shader (3 Styles: Stepped Grid / Curved Outline / 3D Relief + Contours)
 // ============================================================================
 
 struct GlobeOut {
@@ -325,13 +326,159 @@ struct GlobeOut {
     float2 uv;
 };
 
-vertex GlobeOut globeVert(SphereVertex v [[stage_in]], constant Uniforms& u [[buffer(1)]]) {
+struct TerrainSample {
+    float land;      // 0..1 smooth land mask (0.5 = shoreline)
+    float shelf;     // 0..1 continental shelf presence
+    float elev;      // 0..1 elevation above sea level (0 on sea, 1 ~ 8,850 m)
+    float bathy;     // 0..1 ocean depth below sea level (0 at coast, 1 abyssal trench)
+    float aridity;   // 0..1 desert biome index
+};
+
+inline float3 unitDirFromUV(float2 uv) {
+    float lon = (uv.x - 0.5) * 6.2831853;
+    float lat = (0.5 - uv.y) * 3.14159265;
+    float cl = cos(lat);
+    return float3(cl * sin(lon), sin(lat), cl * cos(lon));
+}
+
+inline float2 uvFromUnitDir(float3 p) {
+    float3 d = normalize(p);
+    float lon = atan2(d.x, d.z);
+    float lat = asin(clamp(d.y, -1.0, 1.0));
+    return float2(lon * 0.15915494 + 0.5, 0.5 - lat * 0.31830989);
+}
+
+inline float ridgedNoise3(float3 p) {
+    float n1 = 1.0 - abs(snoise3(p));
+    float n2 = 1.0 - abs(snoise3(p * 2.15 + float3(5.3, -3.7, 2.9)));
+    float n3 = 1.0 - abs(snoise3(p * 4.55 + float3(-2.1, 7.4, -4.3)));
+    return n1 * n1 * 0.56 + n2 * n2 * 0.30 + n3 * n3 * 0.14;
+}
+
+/// Evaluates deep-time procedural continent value for moods 3, 4, 6, 7 (returns signed height where > 0 is land)
+inline float deepTimeContinentValue(int mood, float3 p) {
+    if (mood == 3) return fbm4(p * 2.6 + float3(3.1, 1.2, -2.4)) - 0.34;
+    if (mood == 4) return fbm4(p * 2.4 + float3(-1.4, 2.8, 0.7)) - 0.20;
+    if (mood == 6) return fbm4(p * 2.1 + float3(0.5, -1.1, 2.2)) - 0.14;
+    if (mood == 7) return fbm4(p * 1.9 + float3(2.2, 0.4, -1.8)) + 0.01;
+    return -1.0;
+}
+
+/// Unified terrain sampler usable in both vertex (level 0) and fragment stages
+TerrainSample sampleTerrainAt(float2 uv,
+                              float3 localP,
+                              int mood,
+                              constant Uniforms& u,
+                              texture2d<float> texA,
+                              texture2d<float> texB,
+                              texture2d<float> presentTex,
+                              bool detailed) {
+    TerrainSample out;
+    out.land = 0.0;
+    out.shelf = 0.0;
+    out.elev = 0.0;
+    out.bathy = 0.5;
+    out.aridity = 0.0;
+
+    if (mood == 0) {
+        constexpr sampler linSamp(s_address::repeat, t_address::clamp_to_edge, filter::linear);
+        float pb = u.terrainParams.y;
+        float f = u.params.x;
+
+        // Drift 256x128 RGBA smooth channels (G=smoothLand, B=smoothShelf, A=signedDist)
+        float4 dA = texA.sample(linSamp, uv, level(0));
+        float4 dB = texB.sample(linSamp, uv, level(0));
+        float dLand = mix(dA.g, dB.g, f);
+        float dShelf = mix(dA.b, dB.b, f);
+        float dSdf = mix(dA.a, dB.a, f);
+
+        // Add subtle organic coastal bays/peninsulas along ancient 256x128 shorelines (zero perturbation at Present)
+        if (detailed && pb < 0.99) {
+            float coastBand = smoothstep(0.14, 0.50, dLand) * smoothstep(0.86, 0.50, dLand);
+            float microCoast = (snoise3(localP * 22.0) * 0.070 + snoise3(localP * 48.0) * 0.032) * coastBand * (1.0 - pb);
+            dLand = clamp(dLand + microCoast, 0.0, 1.0);
+        }
+
+        // Paleotopography for ancient continents (Central Pangaean Mountains, ancient cordilleras & valleys)
+        float dElev = 0.0;
+        float dBathy = 0.45;
+        if (dSdf >= 0.50) {
+            float inland = clamp((dSdf - 0.50) * 2.0, 0.0, 1.0);
+            float orogeny = detailed ? ridgedNoise3(localP * 5.6 + float3(1.7, -0.9, 2.3)) : (0.5 + 0.5 * snoise3(localP * 5.6));
+            float belt = smoothstep(0.32, 0.85, ridgedNoise3(localP * 2.6 - float3(0.8, 1.4, -2.1)));
+            dElev = clamp(inland * (0.22 + 0.44 * orogeny + 0.48 * belt * orogeny), 0.0, 0.96);
+            dBathy = 0.0;
+        } else {
+            dBathy = clamp((0.50 - dSdf) * 2.0, 0.0, 1.0);
+        }
+
+        // Present 1024x512 RGBA high-res terrain atlas (R=smoothLand, G=elev/bathy, B=shelf, A=aridity)
+        float4 pt = presentTex.sample(linSamp, uv, level(0));
+        float pLand = pt.r;
+        float pShelf = pt.b;
+        float pElev = max(0.0, (pt.g - 0.50) * 2.0);
+        float pBathy = max(0.0, (0.50 - pt.g) * 2.0);
+        float pArid = pt.a;
+
+        if (detailed && pElev > 0.05) {
+            float alpineDetail = ridgedNoise3(localP * 18.0 + float3(3.2, -1.5, 4.1));
+            pElev = clamp(pElev + (alpineDetail - 0.42) * 0.14 * smoothstep(0.08, 0.42, pElev), 0.0, 1.0);
+        }
+
+        out.land = mix(dLand, pLand, pb);
+        out.shelf = mix(dShelf, pShelf, pb);
+        out.elev = mix(dElev, pElev, pb);
+        out.bathy = mix(dBathy, pBathy, pb);
+        // Estimate subtropical desert belt for ancient continents when pb < 1
+        float latAbs = abs(asin(clamp(localP.y, -1.0, 1.0))) * 57.29578;
+        float ancientArid = exp(-pow((latAbs - 26.0) / 12.0, 2.0)) * smoothstep(0.15, 0.65, out.elev + 0.25) * 0.65;
+        out.aridity = mix(ancientArid, pArid, pb);
+    } else if (mood == 3 || mood == 4 || mood == 6 || mood == 7) {
+        float val = deepTimeContinentValue(mood, localP);
+        out.land = smoothstep(-0.08, 0.08, val);
+        out.shelf = smoothstep(-0.22, -0.02, val);
+        if (val > 0.0) {
+            float ridge = detailed ? ridgedNoise3(localP * 7.2 + float3(mood * 2.1, -1.3, 0.7)) : 0.55;
+            out.elev = clamp(val * 1.65 * (0.48 + 0.72 * ridge), 0.0, 0.96);
+            out.bathy = 0.0;
+        } else {
+            out.bathy = clamp(-val * 1.9, 0.0, 1.0);
+        }
+        out.aridity = (mood == 7) ? 0.68 : 0.18;
+    }
+    return out;
+}
+
+/// Evaluates scalar vertex displacement height [0..1] in Relief mode
+inline float sampleVertexElevation(float2 uv,
+                                   float3 localP,
+                                   int mood,
+                                   constant Uniforms& u,
+                                   texture2d<float> texA,
+                                   texture2d<float> texB,
+                                   texture2d<float> presentTex) {
+    if (u.terrainParams.z <= 0.0001 || mood == 1 || mood == 2 || mood == 5 || mood == 8) return 0.0;
+    TerrainSample ts = sampleTerrainAt(uv, localP, mood, u, texA, texB, presentTex, false);
+    float landMask = smoothstep(0.42, 0.56, ts.land);
+    return ts.elev * landMask;
+}
+
+vertex GlobeOut globeVert(SphereVertex v [[stage_in]],
+                          constant Uniforms& u [[buffer(1)]],
+                          texture2d<float> texA [[texture(0)]],
+                          texture2d<float> texB [[texture(1)]],
+                          texture2d<float> presentTex [[texture(2)]]) {
     GlobeOut out;
-    float4 wp = u.model * float4(v.position, 1.0);
+    int mood = int(round(u.cosmic.x));
+    float3 unitP = normalize(v.position);
+    float h = sampleVertexElevation(v.uv, unitP, mood, u, texA, texB, presentTex);
+    float3 displaced = v.position * (1.0 + h * u.terrainParams.z);
+
+    float4 wp = u.model * float4(displaced, 1.0);
     out.position = u.viewProj * wp;
     out.worldPos = wp.xyz;
-    out.localPos = v.position;
-    out.worldNormal = normalize((u.model * float4(v.position, 0.0)).xyz);
+    out.localPos = unitP;
+    out.worldNormal = normalize((u.model * float4(unitP, 0.0)).xyz);
     out.uv = v.uv;
     return out;
 }
@@ -343,54 +490,285 @@ inline float3 mapColor(float k, float cw) {
     return (k > 0.75) ? cLand : ((k > 0.25) ? mix(cSea, cCrust, cw) : cSea);
 }
 
+/// Physical hypsometric elevation + climate biome color ramp for Realistic Relief mode
+inline float3 reliefLandColor(float elev, float aridity, float latAbsDeg, int mood) {
+    if (mood == 3) {
+        // Archean volcanic cratons & proto-highlands
+        float3 low = float3(0.48, 0.46, 0.34);
+        float3 mid = float3(0.56, 0.44, 0.30);
+        float3 high = float3(0.70, 0.62, 0.52);
+        return mix(mix(low, mid, smoothstep(0.12, 0.55, elev)), high, smoothstep(0.58, 0.92, elev));
+    }
+    if (mood == 4) {
+        // GOE / Paleoproterozoic oxidized iron-ochre continents
+        float3 low = float3(0.68, 0.58, 0.36);
+        float3 mid = float3(0.74, 0.46, 0.28);
+        float3 high = float3(0.84, 0.76, 0.66);
+        return mix(mix(low, mid, smoothstep(0.15, 0.55, elev)), high, smoothstep(0.62, 0.92, elev));
+    }
+    if (mood == 7) {
+        // Deep Future supercontinent: arid sunlit ochre-sienna highlands
+        float3 low = float3(0.68, 0.64, 0.38);
+        float3 mid = float3(0.84, 0.64, 0.34);
+        float3 high = float3(0.72, 0.46, 0.30);
+        return mix(mix(low, mid, smoothstep(0.10, 0.45, elev)), high, smoothstep(0.55, 0.90, elev));
+    }
+
+    // Verified Earth / Proterozoic physical hypsometric + biome color ramp (Swiss Imhof / Physical Atlas)
+    float3 cLowForest = float3(0.28, 0.53, 0.29); // Lush lowland forest
+    float3 cMeadow    = float3(0.48, 0.64, 0.35); // Plains & temperate valleys
+    float3 cUpland    = float3(0.72, 0.68, 0.42); // Hills & tablelands
+    float3 cMountain  = float3(0.66, 0.48, 0.33); // Alpine mountain slopes
+    float3 cPeakRock  = float3(0.52, 0.44, 0.39); // High bare rock
+    float3 cSnow      = float3(0.95, 0.97, 0.99); // Snow-capped summits & ice caps
+    float3 cDesert    = float3(0.86, 0.75, 0.52); // Sahara / Arabia / Gobi / Outback sand
+    float3 cTundra    = float3(0.58, 0.62, 0.52); // Subarctic tundra / boreal
+
+    float3 col = mix(cLowForest, cMeadow, smoothstep(0.02, 0.16, elev));
+    col = mix(col, cUpland, smoothstep(0.16, 0.36, elev));
+    col = mix(col, cMountain, smoothstep(0.36, 0.62, elev));
+    col = mix(col, cPeakRock, smoothstep(0.62, 0.78, elev));
+
+    // Blend arid desert biomes in lowlands & plateaus
+    float desertMask = aridity * (1.0 - smoothstep(0.45, 0.74, elev));
+    col = mix(col, cDesert, desertMask * 0.85);
+
+    // High-latitude boreal tundra & Greenland / Antarctica glacial ice sheets
+    float tundraMask = smoothstep(54.0, 68.0, latAbsDeg) * (1.0 - smoothstep(0.45, 0.72, elev));
+    col = mix(col, cTundra, tundraMask * 0.55);
+
+    float polarIce = smoothstep(66.5, 76.0, latAbsDeg) * smoothstep(0.10, 0.34, elev)
+                   + smoothstep(73.5, 81.0, latAbsDeg) * 0.85;
+    float alpineSnow = smoothstep(0.70, 0.88, elev);
+    col = mix(col, cSnow, clamp(max(polarIce, alpineSnow), 0.0, 1.0));
+    return col;
+}
+
+inline float3 reliefOceanColor(float bathy, float shelf, int mood) {
+    if (mood == 3) {
+        return mix(float3(0.10, 0.30, 0.28), float3(0.28, 0.58, 0.50), clamp(shelf * 0.8 + (1.0 - bathy) * 0.4, 0.0, 1.0));
+    }
+    if (mood == 4) {
+        return mix(float3(0.12, 0.28, 0.36), float3(0.42, 0.54, 0.56), clamp(shelf * 0.75 + (1.0 - bathy) * 0.35, 0.0, 1.0));
+    }
+    float3 cTrench = float3(0.035, 0.125, 0.245); // Abyssal trench deep navy
+    float3 cAbyss  = float3(0.075, 0.235, 0.420); // Pelagic deep ocean
+    float3 cSlope  = float3(0.145, 0.415, 0.595); // Continental slope
+    float3 cShelf  = float3(0.325, 0.695, 0.755); // Sunlit turquoise shelf
+    float3 col = mix(cSlope, cAbyss, smoothstep(0.20, 0.62, bathy));
+    col = mix(col, cTrench, smoothstep(0.62, 0.96, bathy));
+    col = mix(col, cShelf, smoothstep(0.15, 0.88, shelf) * 0.82);
+    return col;
+}
+
 fragment float4 globeFrag(GlobeOut in [[stage_in]],
                           constant Uniforms& u [[buffer(0)]],
                           texture2d<float> texA [[texture(0)]],
-                          texture2d<float> texB [[texture(1)]]) {
+                          texture2d<float> texB [[texture(1)]],
+                          texture2d<float> presentTex [[texture(2)]]) {
     int mood = int(round(u.cosmic.x));
     if (mood == 1) discard_fragment(); // Pre-Earth cosmic era -> nebula sky takes center stage!
 
+    int style = int(round(u.terrainParams.x)); // 0 = stepped, 1 = curved, 2 = relief
     float3 N = normalize(in.worldNormal);
     float3 L = normalize(u.sunDir.xyz);
     float3 V = normalize(u.cameraPos.xyz - in.worldPos);
-    float ndotl = dot(N, L);
     float ndotv = max(dot(N, V), 0.0);
     float3 localP = normalize(in.localPos);
 
+    float3 Nshade = N;
     float3 albedo;
     float isSea = 0.0;
     float3 emissive = float3(0.0);
+    bool hasContinents = (mood == 0 || mood == 3 || mood == 4 || mood == 6 || mood == 7);
 
-    if (mood == 0) {
-        // Verified PALEOMAP / Present-day stepped grid (100% untouched!)
-        constexpr sampler nearestSamp(address::repeat, filter::nearest);
-        float ka = texA.sample(nearestSamp, in.uv).r;
-        float kb = texB.sample(nearestSamp, in.uv).r;
-        float f = u.params.x;
-        float cw = u.params.y;
-        albedo = mix(mapColor(ka, cw), mapColor(kb, cw), f);
-        isSea = mix(ka <= 0.25 ? 1.0 : 0.0, kb <= 0.25 ? 1.0 : 0.0, f);
-    } else if (mood == 2) {
+    // ========================================================================
+    // STYLE 0: STEPPED GRID CONTINENTS (Strict straight-line grid from earliest continents!)
+    // ========================================================================
+    if (style == 0 && hasContinents) {
+        if (mood == 0) {
+            // Verified PALEOMAP / Present-day stepped grid (100% untouched!)
+            constexpr sampler nearestSamp(s_address::repeat, t_address::clamp_to_edge, filter::nearest);
+            float ka = texA.sample(nearestSamp, in.uv).r;
+            float kb = texB.sample(nearestSamp, in.uv).r;
+            float f = u.params.x;
+            float cw = u.params.y;
+            albedo = mix(mapColor(ka, cw), mapColor(kb, cw), f);
+            isSea = mix(ka <= 0.25 ? 1.0 : 0.0, kb <= 0.25 ? 1.0 : 0.0, f);
+        } else {
+            // Deep-Time Continents (Archean / GOE / Proterozoic / Future) STRICTLY quantized to straight rectilinear grid!
+            const float2 gDim = float2(128.0, 64.0);
+            float2 gCoord = in.uv * gDim;
+            float2 cell = floor(gCoord);
+            float2 frac = fract(gCoord);
+            float2 cellUV = (cell + 0.5) / gDim;
+            float3 cellP = unitDirFromUV(cellUV);
+
+            bool isLand = deepTimeContinentValue(mood, cellP) > 0.0;
+            // Check 4 cardinal rectilinear neighbors for crisp stepped dark coastline borders
+            float2 uvL = float2(fract((cell.x - 1.0 + 0.5) / gDim.x), cellUV.y);
+            float2 uvR = float2(fract((cell.x + 1.0 + 0.5) / gDim.x), cellUV.y);
+            float2 uvU = float2(cellUV.x, clamp((cell.y - 1.0 + 0.5) / gDim.y, 0.005, 0.995));
+            float2 uvD = float2(cellUV.x, clamp((cell.y + 1.0 + 0.5) / gDim.y, 0.005, 0.995));
+            bool landL = deepTimeContinentValue(mood, unitDirFromUV(uvL)) > 0.0;
+            bool landR = deepTimeContinentValue(mood, unitDirFromUV(uvR)) > 0.0;
+            bool landU = deepTimeContinentValue(mood, unitDirFromUV(uvU)) > 0.0;
+            bool landD = deepTimeContinentValue(mood, unitDirFromUV(uvD)) > 0.0;
+
+            float bwX = max(0.065, fwidth(gCoord.x) * 1.1);
+            float bwY = max(0.065, fwidth(gCoord.y) * 1.1);
+            bool onCoast = ((isLand != landL) && frac.x < bwX)
+                        || ((isLand != landR) && frac.x > 1.0 - bwX)
+                        || ((isLand != landU) && frac.y < bwY)
+                        || ((isLand != landD) && frac.y > 1.0 - bwY);
+
+            float3 seaCol, landCol;
+            if (mood == 3) {
+                seaCol = float3(0.24, 0.52, 0.46);
+                landCol = float3(0.68, 0.60, 0.36);
+            } else if (mood == 4) {
+                float bif = smoothstep(-0.2, 0.4, snoise3(cellP * 7.0));
+                seaCol = mix(float3(0.30, 0.62, 0.66), float3(0.68, 0.34, 0.24), bif * 0.45);
+                landCol = float3(0.86, 0.74, 0.38);
+            } else if (mood == 6) {
+                seaCol = float3(0.44, 0.80, 0.80);
+                landCol = float3(0.94, 0.80, 0.24);
+            } else {
+                seaCol = float3(0.36, 0.68, 0.70);
+                landCol = float3(0.92, 0.70, 0.28);
+            }
+            albedo = onCoast ? float3(0.106, 0.165, 0.200) : (isLand ? landCol : seaCol);
+            isSea = (isLand || onCoast) ? 0.0 : 1.0;
+        }
+    }
+    // ========================================================================
+    // STYLE 1: REALISTIC CURVED COASTLINE (Smooth natural outline, serene flat atlas)
+    // ========================================================================
+    else if (style == 1 && hasContinents) {
+        TerrainSample ts = sampleTerrainAt(in.uv, localP, mood, u, texA, texB, presentTex, true);
+        float fw = max(0.008, fwidth(ts.land) * 1.15);
+        float landMask = smoothstep(0.50 - fw, 0.50 + fw, ts.land);
+
+        // Crisp curved shoreline ink contour (replaces stepped grid coastline vectors)
+        float shoreDist = abs(ts.land - 0.50) / max(0.004, fwidth(ts.land));
+        float shoreLine = 1.0 - smoothstep(0.45, 1.45, shoreDist);
+
+        // Serene, realistic natural curved atlas palette (clean & legible, without heavy 3D elevation bumps)
+        float latAbsDeg = abs(asin(clamp(localP.y, -1.0, 1.0))) * 57.29578;
+        float3 seaDeep, seaShelf, landCol;
+        if (mood == 3) {
+            seaDeep = float3(0.16, 0.42, 0.38);
+            seaShelf = float3(0.32, 0.60, 0.52);
+            landCol = float3(0.68, 0.61, 0.42);
+        } else if (mood == 4) {
+            float bif = smoothstep(-0.2, 0.4, snoise3(localP * 7.0));
+            seaDeep = mix(float3(0.22, 0.52, 0.58), float3(0.62, 0.34, 0.26), bif * 0.42);
+            seaShelf = float3(0.46, 0.70, 0.72);
+            landCol = float3(0.84, 0.73, 0.46);
+        } else if (mood == 7) {
+            seaDeep = float3(0.20, 0.52, 0.60);
+            seaShelf = float3(0.42, 0.74, 0.76);
+            landCol = mix(float3(0.86, 0.74, 0.42), float3(0.88, 0.62, 0.34), ts.aridity * 0.7);
+        } else {
+            seaDeep = float3(0.24, 0.62, 0.74);
+            seaShelf = float3(0.52, 0.85, 0.84);
+            float3 temperate = float3(0.74, 0.82, 0.56);
+            float3 warmPlain = float3(0.91, 0.83, 0.52);
+            float3 polarIce  = float3(0.92, 0.96, 0.98);
+            landCol = mix(temperate, warmPlain, clamp(0.38 + ts.aridity * 0.58, 0.0, 1.0));
+            landCol = mix(landCol, polarIce, smoothstep(67.0, 77.5, latAbsDeg));
+        }
+
+        float3 oceanCol = mix(seaDeep, seaShelf, smoothstep(0.10, 0.90, ts.shelf));
+        albedo = mix(oceanCol, landCol, landMask);
+        albedo = mix(albedo, float3(0.095, 0.175, 0.225), shoreLine * 0.56);
+        isSea = (1.0 - landMask) * (1.0 - shoreLine);
+    }
+    // ========================================================================
+    // STYLE 2: REALISTIC 3D RELIEF & TOPOGRAPHIC CONTOUR LINES (등고선 · 3D 높낮이)
+    // ========================================================================
+    else if (style == 2 && hasContinents) {
+        TerrainSample ts = sampleTerrainAt(in.uv, localP, mood, u, texA, texB, presentTex, true);
+        float fwLand = max(0.006, fwidth(ts.land) * 1.1);
+        float landMask = smoothstep(0.50 - fwLand, 0.50 + fwLand, ts.land);
+        float latAbsDeg = abs(asin(clamp(localP.y, -1.0, 1.0))) * 57.29578;
+
+        // Analytical 3D tangent-space hillshade normal perturbation
+        float du = 1.0 / 1024.0;
+        float dv = 1.0 / 512.0;
+        float2 uvE = float2(fract(in.uv.x + du), in.uv.y);
+        float2 uvS = float2(in.uv.x, clamp(in.uv.y + dv, 0.002, 0.998));
+        TerrainSample tsE = sampleTerrainAt(uvE, unitDirFromUV(uvE), mood, u, texA, texB, presentTex, true);
+        TerrainSample tsS = sampleTerrainAt(uvS, unitDirFromUV(uvS), mood, u, texA, texB, presentTex, true);
+
+        // Combine land elevation & subtle bathymetry slope
+        float hC = ts.elev * landMask - ts.bathy * (1.0 - landMask) * 0.16;
+        float hE = tsE.elev * smoothstep(0.45, 0.55, tsE.land) - tsE.bathy * (1.0 - smoothstep(0.45, 0.55, tsE.land)) * 0.16;
+        float hS = tsS.elev * smoothstep(0.45, 0.55, tsS.land) - tsS.bathy * (1.0 - smoothstep(0.45, 0.55, tsS.land)) * 0.16;
+
+        float cosLat = max(0.28, cos(latAbsDeg * 0.01745329));
+        float gx = (hE - hC) / (du * 6.2831853 * cosLat);
+        float gy = (hS - hC) / (dv * 3.14159265);
+
+        float3 tLocal = (abs(localP.y) < 0.995) ? normalize(float3(localP.z, 0.0, -localP.x)) : float3(1.0, 0.0, 0.0);
+        float3 bLocal = cross(tLocal, localP); // Points South (+v)
+        float3 T = normalize((u.model * float4(tLocal, 0.0)).xyz);
+        float3 B = normalize((u.model * float4(bLocal, 0.0)).xyz);
+
+        float slopeAmp = mix(0.055, 0.145, landMask);
+        Nshade = normalize(N - (T * gx + B * gy) * slopeAmp);
+
+        // Physical hypsometric land + bathymetric ocean colors
+        float3 landCol = reliefLandColor(ts.elev, ts.aridity, latAbsDeg, mood);
+        float3 oceanCol = reliefOceanColor(ts.bathy, ts.shelf, mood);
+        albedo = mix(oceanCol, landCol, landMask);
+
+        // Crisp Anti-Aliased Topographic Contour Lines (주곡선 + 계곡선 등고선 & 수심 등심선!)
+        if (u.terrainParams.w > 0.01) {
+            // Land minor contours (16 tiers ~ 500 m) & index contours (4 tiers ~ 2,000 m)
+            float eMinor = ts.elev * 16.0;
+            float fwMinor = max(0.0005, fwidth(eMinor));
+            float dMinor = abs(fract(eMinor + 0.5) - 0.5) / fwMinor;
+            float lodMinor = 1.0 - smoothstep(0.30, 0.68, fwMinor);
+            float minorLine = (1.0 - smoothstep(0.45, 1.35, dMinor)) * lodMinor * smoothstep(0.05, 0.14, ts.elev) * landMask;
+
+            float eMajor = ts.elev * 4.0;
+            float fwMajor = max(0.0005, fwidth(eMajor));
+            float dMajor = abs(fract(eMajor + 0.5) - 0.5) / fwMajor;
+            float lodMajor = 1.0 - smoothstep(0.38, 0.78, fwMajor);
+            float majorLine = (1.0 - smoothstep(0.55, 1.55, dMajor)) * lodMajor * smoothstep(0.18, 0.28, ts.elev) * landMask;
+
+            // Delicate bathymetric isobaths in ocean (5 steps)
+            float bStep = ts.bathy * 5.0;
+            float fwBathy = max(0.0005, fwidth(bStep));
+            float dBathy = abs(fract(bStep + 0.5) - 0.5) / fwBathy;
+            float lodBathy = 1.0 - smoothstep(0.32, 0.72, fwBathy);
+            float bathyLine = (1.0 - smoothstep(0.45, 1.40, dBathy)) * lodBathy * (1.0 - landMask) * smoothstep(0.05, 0.18, ts.bathy);
+
+            // Crisp shoreline contour (0 m)
+            float shoreDist = abs(ts.land - 0.50) / max(0.004, fwidth(ts.land));
+            float shoreLine = 1.0 - smoothstep(0.45, 1.45, shoreDist);
+
+            float3 contourInk = float3(0.15, 0.11, 0.08);
+            float3 bathyInk   = float3(0.48, 0.78, 0.92);
+            albedo = mix(albedo, contourInk, minorLine * 0.21 * u.terrainParams.w);
+            albedo = mix(albedo, contourInk, majorLine * 0.38 * u.terrainParams.w);
+            albedo = mix(albedo, bathyInk,   bathyLine * 0.18 * u.terrainParams.w);
+            albedo = mix(albedo, float3(0.07, 0.16, 0.24), shoreLine * 0.54);
+        }
+
+        isSea = (1.0 - landMask);
+    }
+    // ========================================================================
+    // NON-CONTINENTAL PLANETARY MOODS (Hadean Magma, Snowball Earth, Red Giant)
+    // ========================================================================
+    else if (mood == 2) {
         // Hadean Proto-Earth: dark basaltic crust + glowing molten magma fissures
         float n = fbm4(localP * 3.8 + float3(0.0, u.params2.w * 0.012, 0.0));
         float ridge = 1.0 - abs(snoise3(localP * 6.2 + float3(n * 0.8)));
         float lava = smoothstep(0.76, 0.96, ridge);
         albedo = mix(float3(0.16, 0.12, 0.13), float3(0.32, 0.20, 0.16), smoothstep(-0.3, 0.5, n));
         emissive = mix(float3(0.95, 0.28, 0.04), float3(1.0, 0.82, 0.28), lava) * lava * 1.45;
-    } else if (mood == 3) {
-        // Archean Ocean World: mineral jade-emerald iron-rich ocean + proto-craton islands
-        float cont = fbm4(localP * 2.6 + float3(3.1, 1.2, -2.4));
-        float land = smoothstep(0.32, 0.36, cont);
-        albedo = mix(float3(0.24, 0.52, 0.46), float3(0.62, 0.56, 0.38), land);
-        isSea = 1.0 - land;
-    } else if (mood == 4) {
-        // Great Oxidation Event & BIF: iron-oxide banded seas transitioning toward blue ocean + growing continents
-        float cont = fbm4(localP * 2.4 + float3(-1.4, 2.8, 0.7));
-        float land = smoothstep(0.18, 0.22, cont);
-        float bif = smoothstep(-0.2, 0.4, snoise3(localP * 7.0));
-        float3 seaCol = mix(float3(0.30, 0.62, 0.66), float3(0.68, 0.34, 0.24), bif * 0.45);
-        albedo = mix(seaCol, float3(0.84, 0.72, 0.42), land);
-        isSea = 1.0 - land;
     } else if (mood == 5) {
         // Snowball Earth (1st & 2nd global glaciations): crystalline glacier white + fractured ice-blue rifts
         float ice = fbm4(localP * 3.5);
@@ -398,51 +776,47 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
         float rift = smoothstep(0.86, 0.97, cracks);
         albedo = mix(float3(0.84, 0.93, 0.98), float3(0.98, 0.99, 1.0), smoothstep(-0.3, 0.4, ice));
         albedo = mix(albedo, float3(0.56, 0.80, 0.94), rift * 0.65);
-        isSea = 0.65; // icy crystalline specular sheen
-    } else if (mood == 6) {
-        // Proterozoic / Rodinia / Ediacaran / Pre-320 Ma Paleozoic Earth
-        float cont = fbm4(localP * 2.1 + float3(0.5, -1.1, 2.2));
-        float land = smoothstep(0.12, 0.16, cont);
-        albedo = mix(float3(0.42, 0.78, 0.80), float3(0.90, 0.78, 0.34), land);
-        isSea = 1.0 - land;
-    } else if (mood == 7) {
-        // Deep Future (+0.25 .. +2.0 Ga): Final supercontinent & arid warming ocean
-        float cont = fbm4(localP * 1.9 + float3(2.2, 0.4, -1.8));
-        float land = smoothstep(-0.04, 0.02, cont);
-        albedo = mix(float3(0.36, 0.66, 0.68), float3(0.88, 0.68, 0.32), land);
-        isSea = 1.0 - land;
+        isSea = 0.65;
     } else {
         // Red Giant Sun phase (+2.2 .. +5.0 Ga): scorched crimson-bronze future planet
         float cont = fbm4(localP * 3.2);
         albedo = mix(float3(0.34, 0.16, 0.12), float3(0.76, 0.42, 0.20), smoothstep(-0.35, 0.45, cont));
-        float heat = smoothstep(0.15, 0.95, ndotl);
+        float heat = smoothstep(0.15, 0.95, dot(N, L));
         emissive = float3(0.52, 0.14, 0.04) * heat * 0.45;
     }
 
-    // Museum-exhibit soft wrap shading
-    float wrap = smoothstep(-0.42, 1.0, ndotl);
-    float3 lit = mix(float3(0.70, 0.74, 0.82), float3(1.04, 1.03, 1.00), wrap);
+    // Museum-exhibit soft wrap shading (with 3D hillshade Nshade in Relief mode!)
+    float ndotlGeom = dot(N, L);
+    float ndotl = dot(Nshade, L);
+    float wrap = (style == 2 && hasContinents)
+        ? smoothstep(-0.34, 1.0, ndotl)
+        : smoothstep(-0.42, 1.0, ndotl);
+    float3 shadowTint = (style == 2 && hasContinents) ? float3(0.56, 0.63, 0.74) : float3(0.70, 0.74, 0.82);
+    float3 sunTint    = (style == 2 && hasContinents) ? float3(1.12, 1.09, 1.04) : float3(1.04, 1.03, 1.00);
+    float3 lit = mix(shadowTint, sunTint, wrap);
     if (mood == 8) {
         lit = mix(float3(0.38, 0.24, 0.28), float3(1.25, 0.76, 0.56), wrap);
     }
-    float term = exp(-pow((ndotl + 0.04) / 0.24, 2.0));
+    float term = exp(-pow((ndotlGeom + 0.04) / 0.24, 2.0));
     lit += float3(0.055, 0.025, 0.005) * term * u.params2.x;
 
     float3 col = albedo * lit + emissive;
 
-    // Glazed enamel subtle sheen on sea / ice
+    // Glazed enamel / specular ocean sheen
     float3 H = normalize(L + V);
-    float spec = pow(max(dot(N, H), 0.0), 40.0) * smoothstep(-0.05, 0.35, ndotl);
-    col += float3(1.0, 0.99, 0.96) * spec * 0.11 * isSea;
+    float specPow = (style == 2) ? 54.0 : 40.0;
+    float specAmt = (style == 2) ? 0.18 : 0.11;
+    float spec = pow(max(dot(Nshade, H), 0.0), specPow) * smoothstep(-0.05, 0.35, ndotlGeom);
+    col += float3(1.0, 0.99, 0.96) * spec * specAmt * isSea;
 
     // Projected soft cloud shadow on globe surface
     float cloudCov = u.params.z;
-    if (cloudCov > 0.001 && ndotl > -0.15 && mood != 2 && mood != 8) {
+    if (cloudCov > 0.001 && ndotlGeom > -0.15 && mood != 2 && mood != 8) {
         float3 localSun = normalize((u.invModel * float4(L, 0.0)).xyz);
         float3 sunTang = localSun - localP * dot(localSun, localP);
         float3 shadowP = normalize(localP + sunTang * 0.020);
         float sh = samplePlanetaryClouds(shadowP, u.sunDir.w, cloudCov, false);
-        float sunFade = smoothstep(-0.15, 0.25, ndotl);
+        float sunFade = smoothstep(-0.15, 0.25, ndotlGeom);
         col = mix(col, col * float3(0.84, 0.89, 0.95), sh * 0.20 * sunFade);
     }
 
@@ -451,15 +825,15 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
     float3 limbDay = (mood == 2 || mood == 8) ? float3(1.0, 0.48, 0.22)
                    : (mood == 3 ? float3(0.86, 0.74, 0.46) : float3(0.46, 0.76, 0.98));
     float3 limbDusk = float3(0.95, 0.56, 0.34);
-    float3 limbCol = mix(limbDusk, limbDay, smoothstep(-0.20, 0.35, ndotl));
-    float limbVis = smoothstep(-0.35, 0.20, ndotl) * 0.42 + 0.08;
+    float3 limbCol = mix(limbDusk, limbDay, smoothstep(-0.20, 0.35, ndotlGeom));
+    float limbVis = smoothstep(-0.35, 0.20, ndotlGeom) * 0.42 + 0.08;
     col = mix(col, limbCol, fresnel * limbVis * u.params2.x);
 
     return float4(col, 1.0);
 }
 
 // ============================================================================
-// 3. Floating Volumetric-Lit Planetary Clouds Shader (r = 1.016)
+// 3. Floating Volumetric-Lit Planetary Clouds Shader (r = 1.016 + relief clearance)
 // ============================================================================
 
 struct CloudOut {
@@ -471,7 +845,8 @@ struct CloudOut {
 
 vertex CloudOut cloudVert(SphereVertex v [[stage_in]], constant Uniforms& u [[buffer(1)]]) {
     CloudOut out;
-    float3 p = v.position * 1.016;
+    float cloudR = 1.016 + u.terrainParams.z * 0.92;
+    float3 p = v.position * cloudR;
     float4 wp = u.model * float4(p, 1.0);
     out.position = u.viewProj * wp;
     out.worldPos = wp.xyz;
@@ -662,9 +1037,20 @@ struct LineOut {
     float4 position [[position]];
 };
 
-vertex LineOut lineVert(LineVertex v [[stage_in]], constant Uniforms& u [[buffer(1)]]) {
+vertex LineOut lineVert(LineVertex v [[stage_in]],
+                        constant Uniforms& u [[buffer(1)]],
+                        texture2d<float> texA [[texture(0)]],
+                        texture2d<float> texB [[texture(1)]],
+                        texture2d<float> presentTex [[texture(2)]]) {
     LineOut out;
-    out.position = u.mvp * float4(v.position, 1.0);
+    float3 pos = v.position;
+    if (u.terrainParams.z > 0.0001) {
+        int mood = int(round(u.cosmic.x));
+        float3 unitP = normalize(pos);
+        float h = sampleVertexElevation(uvFromUnitDir(unitP), unitP, mood, u, texA, texB, presentTex);
+        pos = pos * (1.0 + h * u.terrainParams.z + 0.0018);
+    }
+    out.position = u.mvp * float4(pos, 1.0);
     return out;
 }
 
@@ -682,10 +1068,21 @@ struct DotOut {
     float  vis;
 };
 
-vertex DotOut dotVert(DotVertex v [[stage_in]], constant Uniforms& u [[buffer(1)]]) {
+vertex DotOut dotVert(DotVertex v [[stage_in]],
+                      constant Uniforms& u [[buffer(1)]],
+                      texture2d<float> texA [[texture(0)]],
+                      texture2d<float> texB [[texture(1)]],
+                      texture2d<float> presentTex [[texture(2)]]) {
     DotOut out;
-    float4 wp = u.model * float4(v.position, 1.0);
-    float3 n = normalize((u.model * float4(normalize(v.position), 0.0)).xyz);
+    float3 pos = v.position;
+    if (u.terrainParams.z > 0.0001) {
+        int mood = int(round(u.cosmic.x));
+        float3 unitP = normalize(pos);
+        float h = sampleVertexElevation(uvFromUnitDir(unitP), unitP, mood, u, texA, texB, presentTex);
+        pos = pos * (1.0 + h * u.terrainParams.z + 0.0022);
+    }
+    float4 wp = u.model * float4(pos, 1.0);
+    float3 n = normalize((u.model * float4(normalize(pos), 0.0)).xyz);
     float3 toCam = normalize(u.cameraPos.xyz - wp.xyz);
     float facing = dot(n, toCam);
     out.vis = smoothstep(0.02, 0.10, facing);
@@ -719,10 +1116,20 @@ struct FlagOut {
 vertex FlagOut flagVert(uint vid [[vertex_id]],
                         uint iid [[instance_id]],
                         constant Uniforms& u [[buffer(1)]],
-                        constant FlagInstance* instances [[buffer(2)]]) {
+                        constant FlagInstance* instances [[buffer(2)]],
+                        texture2d<float> texA [[texture(0)]],
+                        texture2d<float> texB [[texture(1)]],
+                        texture2d<float> presentTex [[texture(2)]]) {
     FlagInstance inst = instances[iid];
-    float4 wp = u.model * float4(inst.position, 1.0);
-    float3 n = normalize((u.model * float4(normalize(inst.position), 0.0)).xyz);
+    float3 pos = inst.position;
+    if (u.terrainParams.z > 0.0001) {
+        int mood = int(round(u.cosmic.x));
+        float3 unitP = normalize(pos);
+        float h = sampleVertexElevation(uvFromUnitDir(unitP), unitP, mood, u, texA, texB, presentTex);
+        pos = pos * (1.0 + h * u.terrainParams.z + 0.0022);
+    }
+    float4 wp = u.model * float4(pos, 1.0);
+    float3 n = normalize((u.model * float4(normalize(pos), 0.0)).xyz);
     float3 toCam = normalize(u.cameraPos.xyz - wp.xyz);
     float vis = smoothstep(0.06, 0.14, dot(n, toCam));
 

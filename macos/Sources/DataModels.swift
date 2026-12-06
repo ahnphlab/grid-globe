@@ -76,6 +76,12 @@ final class GridGlobeDataset {
     private let rawFrames: [[String]]
     private var frameCache: [Int: [UInt8]] = [:]
     private var cacheOrder: [Int] = []
+    private var rgbaCache: [Int: [UInt8]] = [:]
+    private var rgbaOrder: [Int] = []
+
+    let presentTerrainW: Int = 1024
+    let presentTerrainH: Int = 512
+    let presentTerrainRGBA: [UInt8]
 
     let capitals: [CapitalInfo]
     let capMaxT: Int
@@ -150,6 +156,17 @@ final class GridGlobeDataset {
         self.globeSegs64 = gFile.c64
         self.globeMask128 = Self.unpackSinglePlane(gFile.mask128, count: gFile.W * gFile.H)
         self.globeMask64 = Self.unpackSinglePlane(gFile.mask64, count: gFile.W * gFile.H)
+
+        // Load high-res 1024x512 RGBA8 present-day terrain, bathymetry, shelf & aridity atlas
+        let expectedBytes = 1024 * 512 * 4
+        let terrainURL = resURL.appendingPathComponent("present_terrain.bin")
+        if let comp = try? Data(contentsOf: terrainURL),
+           let raw = try? (comp as NSData).decompressed(using: .zlib) as Data,
+           raw.count == expectedBytes {
+            self.presentTerrainRGBA = Array(raw)
+        } else {
+            self.presentTerrainRGBA = [UInt8](repeating: 128, count: expectedBytes)
+        }
     }
 
     private static func unpackSinglePlane(_ b64: String, count: Int) -> [UInt8] {
@@ -196,6 +213,134 @@ final class GridGlobeDataset {
         cacheOrder.append(i)
         frameCache[i] = out
         return out
+    }
+
+    /// Returns RGBA8 (driftW x driftH x 4) per PALEOMAP frame for smooth curved outlines & realistic relief:
+    /// R = raw exact stepped mask (0/127/254), G = smooth curved land field, B = smooth continental shelf, A = signed distance height/bathymetry (128 = sea level)
+    func driftTerrainRGBA(frame index: Int) -> [UInt8] {
+        let i = max(0, min(maxT, index))
+        if let cached = rgbaCache[i] { return cached }
+        let raw = driftMask(frame: i)
+        let out = Self.buildTerrainRGBA(rawMask: raw, W: driftW, H: driftH)
+        if rgbaOrder.count >= 48 {
+            let old = rgbaOrder.removeFirst()
+            rgbaCache.removeValue(forKey: old)
+        }
+        rgbaOrder.append(i)
+        rgbaCache[i] = out
+        return out
+    }
+
+    func globeTerrainRGBA(mask: [UInt8]) -> [UInt8] {
+        Self.buildTerrainRGBA(rawMask: mask, W: globeW, H: globeH)
+    }
+
+    private static func buildTerrainRGBA(rawMask: [UInt8], W: Int, H: Int) -> [UInt8] {
+        let count = W * H
+        var landF = [Float](repeating: 0, count: count)
+        var shelfF = [Float](repeating: 0, count: count)
+        for k in 0..<count {
+            let v = rawMask[k]
+            if v >= 200 {
+                landF[k] = 1.0
+                shelfF[k] = 1.0
+            } else if v >= 64 {
+                shelfF[k] = 1.0
+            }
+        }
+
+        // Separable spherical box-blur (2 passes r=1 -> smooth Gaussian kernel turning blocky cells into silky organic curves)
+        func smoothField(_ src: [Float]) -> [Float] {
+            var a = src
+            var b = [Float](repeating: 0, count: count)
+            for _ in 0..<2 {
+                for y in 0..<H {
+                    let row = y * W
+                    for x in 0..<W {
+                        let xl = (x + W - 1) % W
+                        let xr = (x + 1) % W
+                        b[row + x] = (a[row + xl] + a[row + x] * 2.0 + a[row + xr]) * 0.25
+                    }
+                }
+                for y in 0..<H {
+                    let yu = max(0, y - 1) * W
+                    let ym = y * W
+                    let yd = min(H - 1, y + 1) * W
+                    for x in 0..<W {
+                        a[ym + x] = (b[yu + x] + b[ym + x] * 2.0 + b[yd + x]) * 0.25
+                    }
+                }
+            }
+            return a
+        }
+
+        let sLand = smoothField(landF)
+        let sShelf = smoothField(shelfF)
+
+        // Fast 2-pass Chamfer Distance Transform (inland & offshore) for organic paleotopography & contour rings
+        let INF: Float = 9999.0
+        var dIn = [Float](repeating: INF, count: count)
+        var dOut = [Float](repeating: INF, count: count)
+        for k in 0..<count {
+            if sLand[k] >= 0.48 { dOut[k] = 0 } else { dIn[k] = 0 }
+        }
+        func chamfer(_ d: inout [Float]) {
+            let d1: Float = 1.0, d2: Float = 1.4142
+            for y in 0..<H {
+                let row = y * W
+                let up = max(0, y - 1) * W
+                for x in 0..<W {
+                    let xl = (x + W - 1) % W
+                    let xr = (x + 1) % W
+                    var v = d[row + x]
+                    v = min(v, d[row + xl] + d1)
+                    if y > 0 {
+                        v = min(v, d[up + x] + d1)
+                        v = min(v, d[up + xl] + d2)
+                        v = min(v, d[up + xr] + d2)
+                    }
+                    d[row + x] = v
+                }
+            }
+            for y in stride(from: H - 1, through: 0, by: -1) {
+                let row = y * W
+                let dn = min(H - 1, y + 1) * W
+                for x in stride(from: W - 1, through: 0, by: -1) {
+                    let xl = (x + W - 1) % W
+                    let xr = (x + 1) % W
+                    var v = d[row + x]
+                    v = min(v, d[row + xr] + d1)
+                    if y < H - 1 {
+                        v = min(v, d[dn + x] + d1)
+                        v = min(v, d[dn + xl] + d2)
+                        v = min(v, d[dn + xr] + d2)
+                    }
+                    d[row + x] = v
+                }
+            }
+        }
+        chamfer(&dIn)
+        chamfer(&dOut)
+
+        var rgba = [UInt8](repeating: 0, count: count * 4)
+        for k in 0..<count {
+            let o = k * 4
+            let landV = sLand[k]
+            let shelfV = sShelf[k]
+            let sdfNorm: Float
+            if landV >= 0.48 {
+                let inland = 1.0 - exp(-dIn[k] / 6.5)
+                sdfNorm = 0.50 + inland * 0.50
+            } else {
+                let depth = 1.0 - exp(-dOut[k] / 6.0)
+                sdfNorm = max(0.02, 0.50 - depth * 0.48)
+            }
+            rgba[o + 0] = rawMask[k]
+            rgba[o + 1] = UInt8(max(0, min(255, Int((landV * 255.0).rounded()))))
+            rgba[o + 2] = UInt8(max(0, min(255, Int((shelfV * 255.0).rounded()))))
+            rgba[o + 3] = UInt8(max(0, min(255, Int((sdfNorm * 255.0).rounded()))))
+        }
+        return rgba
     }
 
     func capitalLatLon(index i: Int, at t: Double) -> (lat: Double, lon: Double) {

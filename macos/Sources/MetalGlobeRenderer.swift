@@ -14,8 +14,9 @@ struct UniformsGPU {
     var params: SIMD4<Float>
     var params2: SIMD4<Float>
     var viewport: SIMD4<Float>
-    var cosmic: SIMD4<Float>     // x=moodId, y=moodIntensity, z=cosmicTimeGa, w=centerOffsetNDC
-    var cosmicZoom: SIMD4<Float> // x=cosmicScale, y=genesisLinked, z=spaceDarkness, w=earthFade
+    var cosmic: SIMD4<Float>        // x=moodId, y=moodIntensity, z=cosmicTimeGa, w=centerOffsetNDC
+    var cosmicZoom: SIMD4<Float>    // x=cosmicScale, y=genesisLinked, z=spaceDarkness, w=earthFade
+    var terrainParams: SIMD4<Float> // x=styleId(0=stepped,1=curved,2=relief), y=presentBlend, z=reliefAmp, w=contourStrength
 }
 
 struct SphereVertexGPU {
@@ -88,6 +89,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var driftTexBIdx: Int = -1
     private var globeTex128: MTLTexture!
     private var globeTex64: MTLTexture!
+    private var presentTerrainTex: MTLTexture!
     private var flagsTexture: MTLTexture!
 
     // Camera state
@@ -302,7 +304,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     private func buildStaticGeometry() {
-        let segLon = 128, segLat = 96
+        let segLon = 256, segLat = 160
         var verts: [SphereVertexGPU] = []
         verts.reserveCapacity((segLon + 1) * (segLat + 1))
         for j in 0...segLat {
@@ -391,20 +393,28 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     private func buildTextures() {
-        func makeR8(width: Int, height: Int) -> MTLTexture {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
+        func makeRGBA8(width: Int, height: Int) -> MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
             d.usage = [.shaderRead]; d.storageMode = .shared
             return device.makeTexture(descriptor: d)!
         }
-        driftTexA = makeR8(width: state.dataset.driftW, height: state.dataset.driftH)
-        driftTexB = makeR8(width: state.dataset.driftW, height: state.dataset.driftH)
+        driftTexA = makeRGBA8(width: state.dataset.driftW, height: state.dataset.driftH)
+        driftTexB = makeRGBA8(width: state.dataset.driftW, height: state.dataset.driftH)
 
-        globeTex128 = makeR8(width: state.dataset.globeW, height: state.dataset.globeH)
+        let g128RGBA = state.dataset.globeTerrainRGBA(mask: state.dataset.globeMask128)
+        globeTex128 = makeRGBA8(width: state.dataset.globeW, height: state.dataset.globeH)
         globeTex128.replace(region: MTLRegionMake2D(0, 0, state.dataset.globeW, state.dataset.globeH),
-                            mipmapLevel: 0, withBytes: state.dataset.globeMask128, bytesPerRow: state.dataset.globeW)
-        globeTex64 = makeR8(width: state.dataset.globeW, height: state.dataset.globeH)
+                            mipmapLevel: 0, withBytes: g128RGBA, bytesPerRow: state.dataset.globeW * 4)
+
+        let g64RGBA = state.dataset.globeTerrainRGBA(mask: state.dataset.globeMask64)
+        globeTex64 = makeRGBA8(width: state.dataset.globeW, height: state.dataset.globeH)
         globeTex64.replace(region: MTLRegionMake2D(0, 0, state.dataset.globeW, state.dataset.globeH),
-                           mipmapLevel: 0, withBytes: state.dataset.globeMask64, bytesPerRow: state.dataset.globeW)
+                           mipmapLevel: 0, withBytes: g64RGBA, bytesPerRow: state.dataset.globeW * 4)
+
+        // High-res 1024x512 Present-Day Coastline + Real Orogeny Elevation + Bathymetry + Aridity Atlas
+        presentTerrainTex = makeRGBA8(width: state.dataset.presentTerrainW, height: state.dataset.presentTerrainH)
+        presentTerrainTex.replace(region: MTLRegionMake2D(0, 0, state.dataset.presentTerrainW, state.dataset.presentTerrainH),
+                                  mipmapLevel: 0, withBytes: state.dataset.presentTerrainRGBA, bytesPerRow: state.dataset.presentTerrainW * 4)
 
         let cg = state.dataset.flagsCGImage
         let w = cg.width, h = cg.height
@@ -428,13 +438,13 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let b = min(state.dataset.maxT, a + 1)
         let W = state.dataset.driftW, H = state.dataset.driftH
         if a != driftTexAIdx {
-            let bytes = state.dataset.driftMask(frame: a)
-            driftTexA.replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: bytes, bytesPerRow: W)
+            let bytes = state.dataset.driftTerrainRGBA(frame: a)
+            driftTexA.replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: bytes, bytesPerRow: W * 4)
             driftTexAIdx = a
         }
         if b != driftTexBIdx {
-            let bytes = state.dataset.driftMask(frame: b)
-            driftTexB.replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: bytes, bytesPerRow: W)
+            let bytes = state.dataset.driftTerrainRGBA(frame: b)
+            driftTexB.replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: bytes, bytesPerRow: W * 4)
             driftTexBIdx = b
         }
         let w = min(1.0, t / 2.0)
@@ -777,6 +787,16 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let fFrac: Float = (isDrift && verified) ? Float(activeT - floor(activeT)) : 0.0
         let cw: Float = (isDrift && verified) ? Float(min(1.0, activeT / 2.0)) : 0.0
 
+        // Continent Style parameters (0 = stepped grid, 1 = smooth curved outline, 2 = 3D relief + contours)
+        let style = state.continentStyle
+        let presentBlend: Float = {
+            if !isDrift { return 1.0 }
+            let t = max(0.0, min(1.0, Float(1.0 - activeT / 8.0)))
+            return t * t * (3.0 - 2.0 * t)
+        }()
+        let reliefAmp: Float = (style == .relief && s < 0.85) ? 0.024 : 0.0
+        let contourStrength: Float = (style == .relief) ? 1.0 : 0.0
+
         var uniforms = UniformsGPU(
             mvp: vp * earthModel,
             model: earthModel,
@@ -788,8 +808,12 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             params2: SIMD4<Float>(state.atmosphereOn ? 1.0 : 0.0, aspect, tan(fovYRad * 0.5), Float(animTime)),
             viewport: SIMD4<Float>(w, h, (isDrift ? 10.5 : 11.5) * scale, 42.0 * scale),
             cosmic: SIMD4<Float>(Float(mood.rawValue), 1.0, Float(state.cosmicTimeGa), offsetNDC),
-            cosmicZoom: SIMD4<Float>(Float(s), state.cosmicGenesisLinked ? 1.0 : 0.0, Float(state.spaceDarkness), earthFade)
+            cosmicZoom: SIMD4<Float>(Float(s), state.cosmicGenesisLinked ? 1.0 : 0.0, Float(state.spaceDarkness), earthFade),
+            terrainParams: SIMD4<Float>(style.shaderIndex, presentBlend, reliefAmp, contourStrength)
         )
+
+        let activeTexA: MTLTexture = isDrift ? driftTexA : ((state.globeResolution == .deg28) ? globeTex128 : globeTex64)
+        let activeTexB: MTLTexture = isDrift ? driftTexB : activeTexA
 
         guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: rpd) else { return [] }
         enc.setFrontFacing(.counterClockwise)
@@ -810,50 +834,56 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             enc.setCullMode(.back)
             enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+            enc.setVertexTexture(activeTexA, index: 0)
+            enc.setVertexTexture(activeTexB, index: 1)
+            enc.setVertexTexture(presentTerrainTex, index: 2)
             enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
-            if isDrift {
-                enc.setFragmentTexture(driftTexA, index: 0)
-                enc.setFragmentTexture(driftTexB, index: 1)
-            } else {
-                let tex = (state.globeResolution == .deg28) ? globeTex128! : globeTex64!
-                enc.setFragmentTexture(tex, index: 0)
-                enc.setFragmentTexture(tex, index: 1)
-            }
+            enc.setFragmentTexture(activeTexA, index: 0)
+            enc.setFragmentTexture(activeTexB, index: 1)
+            enc.setFragmentTexture(presentTerrainTex, index: 2)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // 3. Vector overlays (only on verified plate range + graticule)
+        // 3. Vector overlays (stepped coastlines ONLY in .stepped mode; borders, graticule & drift tracks hug 3D relief!)
         if drawEarth && mood != .preEarthCosmic && s < 0.40 {
             enc.setRenderPipelineState(linePipeline)
             enc.setDepthStencilState(depthReadOnly)
             enc.setCullMode(.none)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+            enc.setVertexTexture(activeTexA, index: 0)
+            enc.setVertexTexture(activeTexB, index: 1)
+            enc.setVertexTexture(presentTerrainTex, index: 2)
 
             if state.showGraticule && graticuleVertexCount > 0 {
-                var c = SIMD4<Float>(1.0, 1.0, 1.0, 0.52)
+                var c = SIMD4<Float>(1.0, 1.0, 1.0, 0.44)
                 enc.setVertexBuffer(graticuleVB, offset: 0, index: 0)
                 enc.setFragmentBytes(&c, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
                 enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: graticuleVertexCount)
             }
 
             if verified {
-                var coastCol = SIMD4<Float>(0.106, 0.165, 0.200, 1.0)
-                if isDrift && driftCoastVertexCount > 0 {
-                    enc.setVertexBuffer(driftCoastVB, offset: 0, index: 0)
-                    enc.setFragmentBytes(&coastCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-                    enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: driftCoastVertexCount)
-                } else if !isDrift {
-                    let vb = (state.globeResolution == .deg28) ? globeCoast128VB! : globeCoast64VB!
-                    let vc = (state.globeResolution == .deg28) ? globeCoast128Count : globeCoast64Count
-                    if vc > 0 {
-                        enc.setVertexBuffer(vb, offset: 0, index: 0)
+                if style == .stepped {
+                    var coastCol = SIMD4<Float>(0.106, 0.165, 0.200, 1.0)
+                    if isDrift && driftCoastVertexCount > 0 {
+                        enc.setVertexBuffer(driftCoastVB, offset: 0, index: 0)
                         enc.setFragmentBytes(&coastCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-                        enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: vc)
+                        enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: driftCoastVertexCount)
+                    } else if !isDrift {
+                        let vb = (state.globeResolution == .deg28) ? globeCoast128VB! : globeCoast64VB!
+                        let vc = (state.globeResolution == .deg28) ? globeCoast128Count : globeCoast64Count
+                        if vc > 0 {
+                            enc.setVertexBuffer(vb, offset: 0, index: 0)
+                            enc.setFragmentBytes(&coastCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: vc)
+                        }
                     }
                 }
 
                 if isDrift && state.showCapitals && activeT < 1.0 && bordersVertexCount > 0 {
-                    var bCol = SIMD4<Float>(0.353, 0.290, 0.071, Float(0.85 * (1.0 - activeT)))
+                    let bAlpha = Float(0.82 * (1.0 - activeT))
+                    var bCol = (style == .relief)
+                        ? SIMD4<Float>(0.98, 0.94, 0.78, bAlpha * 0.68)
+                        : SIMD4<Float>(0.353, 0.290, 0.071, bAlpha)
                     enc.setVertexBuffer(bordersVB, offset: 0, index: 0)
                     enc.setFragmentBytes(&bCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
                     enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: bordersVertexCount)
@@ -890,13 +920,16 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // 6. Capital Dots & 7. Planted Flags (verified Earth range only)
+        // 6. Capital Dots & 7. Planted Flags (verified Earth range only, hugging displaced 3D mountains!)
         if verified && state.showCapitals && s < 0.14 {
             enc.setRenderPipelineState(dotPipeline)
             enc.setDepthStencilState(depthAlwaysNoWrite)
             enc.setCullMode(.none)
             enc.setVertexBuffer(dotVB, offset: 0, index: 0)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+            enc.setVertexTexture(activeTexA, index: 0)
+            enc.setVertexTexture(activeTexB, index: 1)
+            enc.setVertexTexture(presentTerrainTex, index: 2)
             enc.drawPrimitives(type: .point, vertexStart: 0, vertexCount: state.dataset.capitals.count)
 
             if isDrift && !state.plantedCapitals.isEmpty {
@@ -905,6 +938,9 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 enc.setCullMode(.none)
                 enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
                 enc.setVertexBuffer(flagVB, offset: 0, index: 2)
+                enc.setVertexTexture(activeTexA, index: 0)
+                enc.setVertexTexture(activeTexB, index: 1)
+                enc.setVertexTexture(presentTerrainTex, index: 2)
                 enc.setFragmentTexture(flagsTexture, index: 0)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: state.plantedCapitals.count)
             }

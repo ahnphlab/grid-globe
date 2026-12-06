@@ -29,6 +29,12 @@ final class AppState: ObservableObject {
     @Published var theme: ThemeChoice = .system {
         didSet { UserDefaults.standard.set(theme.rawValue, forKey: "gridGlobe.theme") }
     }
+    @Published var continentStyle: ContinentStyle = .stepped {
+        didSet {
+            UserDefaults.standard.set(continentStyle.rawValue, forKey: "gridGlobe.continentStyle")
+            renderer?.markDirty()
+        }
+    }
     @Published var cloudPreset: CloudPreset = .subtle {
         didSet { renderer?.markDirty() }
     }
@@ -184,6 +190,18 @@ final class AppState: ObservableObject {
            let t = ThemeChoice(rawValue: savedTheme) {
             self.theme = t
         }
+        if let savedStyle = UserDefaults.standard.string(forKey: "gridGlobe.continentStyle"),
+           let cs = ContinentStyle(rawValue: savedStyle) {
+            self.continentStyle = cs
+        }
+    }
+
+    func cycleContinentStyle() {
+        let all = ContinentStyle.allCases
+        if let i = all.firstIndex(of: continentStyle) {
+            continentStyle = all[(i + 1) % all.count]
+        }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
     func togglePlay() {

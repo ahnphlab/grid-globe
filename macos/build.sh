@@ -13,7 +13,7 @@ MODCACHE="/tmp/grid-globe-swift-modcache"
 
 mkdir -p "$MACOS_DIR" "$DATA_DIR/drift" "$DATA_DIR/maps" "$DATA_DIR/EraPlates" "$MODCACHE"
 
-echo "1/5 Extracting present-day globe grid data..."
+echo "1/5 Extracting present-day globe grid data & 1024x512 terrain atlas..."
 python3 - "$REPO_ROOT/globe/index.html" "$DATA_DIR/globe_data.json" <<'PY'
 import sys, re, json
 html = open(sys.argv[1], encoding='utf-8').read()
@@ -29,6 +29,7 @@ out = {
 }
 json.dump(out, open(sys.argv[2], 'w', encoding='utf-8'), separators=(',', ':'))
 PY
+swift -O -module-cache-path "$MODCACHE" "$SCRIPT_DIR/Resources/make_terrain.swift" "$REPO_ROOT/maps/world-rect-map.svg" "$DATA_DIR/present_terrain.bin"
 
 echo "2/5 Copying shared scientific datasets, Era Plates & Metal shaders..."
 cp "$REPO_ROOT/drift/frames.json" "$DATA_DIR/drift/"

@@ -118,6 +118,22 @@ struct GridGlobeApp: App {
 
                 Divider()
 
+                Menu(state.l10n.pick("대륙 표현 방식", "Continent Style", "大陸の表示スタイル")) {
+                    Button(ContinentStyle.stepped.fullLabel(state.lang)) { state.continentStyle = .stepped }
+                        .keyboardShortcut("1", modifiers: .control)
+                    Button(ContinentStyle.curved.fullLabel(state.lang)) { state.continentStyle = .curved }
+                        .keyboardShortcut("2", modifiers: .control)
+                    Button(ContinentStyle.relief.fullLabel(state.lang)) { state.continentStyle = .relief }
+                        .keyboardShortcut("3", modifiers: .control)
+                    Divider()
+                    Button(state.l10n.pick("다음 대륙 스타일로 전환", "Cycle Continent Style", "次の大陸スタイルに切替")) {
+                        state.cycleContinentStyle()
+                    }
+                    .keyboardShortcut("g", modifiers: .command)
+                }
+
+                Divider()
+
                 Button(state.l10n.cloudsSubtle) { state.cloudPreset = .subtle }
                 Button(state.l10n.cloudsVivid) { state.cloudPreset = .vivid }
                 Button(state.l10n.cloudsOff) { state.cloudPreset = .off }
