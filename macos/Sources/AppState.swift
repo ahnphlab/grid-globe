@@ -320,18 +320,27 @@ final class AppState: ObservableObject {
             return
         }
 
-        // Resuming forward unified journey from wherever we are paused
+        // Resuming forward unified journey from wherever we are paused (Big Bang -13.8 Ga -> Present -> Future -> +5.0 Ga End of Earth!)
         if cosmicScale > 0.04 {
             cosmicGenesisLinked = true
             cosmicJourney = .descentToEarth
             playing = true
             renderer?.cancelScaleAnimation()
-        } else if cosmicTimeGa >= -0.0005 || cosmicTimeGa < -4.565 {
-            // At Present Earth (0 Ma), Future, or flat Pre-Earth era -> start full universe journey from Big Bang!
+        } else if cosmicTimeGa >= CosmicCatalog.maxGa - 0.05 || cosmicTimeGa < -4.565 {
+            // At Earth's End (+5.0 Ga) or flat Pre-Earth era -> restart full 18.8 Ga universe journey from Big Bang!
             startFromBigBang()
             return
         } else {
-            // Paused anywhere in Hadean (-4.56 Ga) .. Phanerozoic (-0.001 Ga) -> resume smooth Earth evolution!
+            // Anywhere from Hadean (-4.56 Ga) through Present (0 Ma) and Future (+4.95 Ga) -> continue smoothly to Earth's End (+5.0 Ga)!
+            if futureScenario != .present { futureScenario = .present }
+            if rightPanelTab == .lineage {
+                lineagePlaying = false
+                withAnimation(.easeInOut(duration: 0.2)) { rightPanelTab = .timeline }
+            }
+            if abs(cosmicTimeGa) < 0.0002 {
+                cosmicTimeGa = 0.00026
+                timeMa = 0.0
+            }
             playing = true
         }
         renderer?.markDirty()
@@ -452,7 +461,7 @@ final class AppState: ObservableObject {
             cosmicJourney = .none
         }
         let clamped = max(CosmicCatalog.minGa, min(CosmicCatalog.maxGa, ga))
-        if clamped < -0.005 && futureScenario != .present {
+        if abs(clamped) > 0.00025 && futureScenario != .present {
             futureScenario = .present
         }
         cosmicTimeGa = clamped

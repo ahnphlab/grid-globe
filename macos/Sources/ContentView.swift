@@ -48,15 +48,15 @@ struct ContentView: View {
                             Image(systemName: state.cosmicScale > 0.35 ? "globe.asia.australia.fill" : "sparkles")
                             Text(state.cosmicScale > 0.35
                                  ? state.l10n.pick("지구", "Earth", "地球")
-                                 : state.l10n.pick("태초 → 지구", "Big Bang → Earth", "太古→地球"))
+                                 : state.l10n.pick("태초 → 종말", "Big Bang → End", "太古→終焉"))
                                 .font(.caption.weight(.semibold))
                         }
                     }
                     .help(state.cosmicScale > 0.35
                           ? state.l10n.pick("지구로 즉시 복귀 (⌘0)", "Return to Earth (⌘0)", "地球へ戻る (⌘0)")
-                          : state.l10n.pick("태초의 우주(-13.8 Ga)에서 현재 지구까지 생성 하강 시작 (⇧Space)",
-                                            "Start Cosmic Genesis Descent from Big Bang to Earth (⇧Space)",
-                                            "太古の宇宙から現在の地球へ形成降下を開始 (⇧Space)"))
+                          : state.l10n.pick("태초의 우주(-13.8 Ga)에서 현재·미래 지형 변화·지구 종말(+5.0 Ga)까지 자동 재생 (⇧Space)",
+                                            "Auto-play unbroken 18.8 Ga journey from Big Bang through Present & Future to Earth's End (+5.0 Ga) (⇧Space)",
+                                            "太古の宇宙(-13.8 Ga)から現在・未来地形変化・地球終焉(+5.0 Ga)まで自動再生 (⇧Space)"))
 
                     Button {
                         if state.rightPanelTab == .future {
@@ -453,6 +453,32 @@ struct ContentView: View {
                                     .background(.ultraThinMaterial, in: Capsule())
                                     .overlay(Capsule().strokeBorder(Color(hex: 0xFBBF24).opacity(0.35), lineWidth: 0.8))
                                 }
+
+                                continentStyleLegend
+                            } else if let fStage = CosmicCatalog.futureStageInfo(at: state.cosmicTimeGa, lang: state.lang) {
+                                let fCol = Color(hex: fStage.hex)
+                                HStack(spacing: 5) {
+                                    Circle().fill(fCol).frame(width: 6, height: 6)
+                                    Text(fStage.badge)
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundStyle(fCol)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(fCol.opacity(0.16), in: Capsule())
+
+                                Text(CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang))
+                                    .font(.system(size: 24, weight: .semibold))
+                                    .monospacedDigit()
+
+                                Text(fStage.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(fCol)
+
+                                Text(fStage.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.primary.opacity(0.9))
+                                    .frame(maxWidth: 330, alignment: .leading)
 
                                 continentStyleLegend
                             } else {

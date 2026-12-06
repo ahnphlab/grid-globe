@@ -195,9 +195,10 @@ enum CosmicCatalog {
         let snow2 = smoothD(-0.84, -0.71, ga) * (1.0 - smoothD(-0.66, -0.54, ga))
         let snowW = max(snow1, snow2)
 
-        // Smooth verified PALEOMAP readiness (pre-blends over -0.48..-0.320 Ga and exits over +0.005..+0.42 Ga)
+        // Smooth verified PALEOMAP readiness (pre-blends over -0.48..-0.320 Ga and exits over +0.0062..+0.44 Ga
+        // so +0.0002..+0.0062 Ga showcases full-resolution Near-Future Warming +66m & Ice Age -130m before Supercontinent convergence!)
         let verIn  = smoothD(-0.48, -0.320, ga)
-        let verOut = 1.0 - smoothD(0.005, 0.42, ga)
+        let verOut = 1.0 - smoothD(0.0062, 0.44, ga)
         let verW   = verIn * verOut
 
         if ga <= -4.66 {
@@ -221,17 +222,100 @@ enum CosmicCatalog {
         } else if ga < -0.320 {
             let b = smoothD(-0.48, -0.320, ga)
             return CosmicPhaseBlend(moodA: .proterozoic, moodB: .verifiedPlate, moodBlend: b, snowWeight: 0, verifiedWeight: b)
-        } else if ga <= 0.005 {
+        } else if ga <= 0.0062 {
             return CosmicPhaseBlend(moodA: .verifiedPlate, moodB: .verifiedPlate, moodBlend: 0, snowWeight: 0, verifiedWeight: 1.0)
-        } else if ga < 0.42 {
-            let b = smoothD(0.005, 0.42, ga)
+        } else if ga < 0.44 {
+            let b = smoothD(0.0062, 0.44, ga)
             return CosmicPhaseBlend(moodA: .verifiedPlate, moodB: .futureWarming, moodBlend: b, snowWeight: 0, verifiedWeight: verW)
-        } else if ga <= 1.55 {
+        } else if ga <= 1.60 {
             return CosmicPhaseBlend(moodA: .futureWarming, moodB: .futureWarming, moodBlend: 0, snowWeight: 0, verifiedWeight: 0)
-        } else if ga < 2.60 {
-            return CosmicPhaseBlend(moodA: .futureWarming, moodB: .redGiantMerger, moodBlend: smoothD(1.55, 2.60, ga), snowWeight: 0, verifiedWeight: 0)
+        } else if ga < 2.65 {
+            return CosmicPhaseBlend(moodA: .futureWarming, moodB: .redGiantMerger, moodBlend: smoothD(1.60, 2.65, ga), snowWeight: 0, verifiedWeight: 0)
         } else {
             return CosmicPhaseBlend(moodA: .redGiantMerger, moodB: .redGiantMerger, moodBlend: 0, snowWeight: 0, verifiedWeight: 0)
+        }
+    }
+
+    /// Continuous Near-Future Climate GPU Morph Envelope (+0.0003 .. +0.0062 Ga) during unified playback/scrubbing:
+    /// +0.0003..+0.0029 Ga: Global Warming (+1 m -> +12 m -> +66 m Ice-Free Earth)
+    /// +0.0031..+0.0061 Ga: Future Milankovitch Ice Age (-45 m -> -130 m Glacial Maximum -> melt into Deep Future)
+    static func futurePlaybackClimateParams(at ga: Double) -> SIMD4<Float> {
+        guard ga > 0.00025 && ga < 0.0063 else { return .zero }
+        if ga < 0.0031 {
+            let rise = smoothD(0.0003, 0.0020, ga)
+            let fall = 1.0 - smoothD(0.00255, 0.00308, ga)
+            let w = rise * fall
+            return SIMD4<Float>(w, w, 0.0, smoothD(0.00025, 0.0006, ga) * fall)
+        } else {
+            let rise = smoothD(0.00315, 0.0046, ga)
+            let fall = 1.0 - smoothD(0.00525, 0.00615, ga)
+            let ice = rise * fall
+            return SIMD4<Float>(-ice, 0.0, ice, smoothD(0.0031, 0.00345, ga) * fall)
+        }
+    }
+
+    /// Live scientific stage metadata for continuous Future Playback (+0.0003 .. +5.00 Ga)
+    static func futureStageInfo(at ga: Double, lang: AppLang) -> (badge: String, title: String, subtitle: String, hex: UInt32)? {
+        guard ga > 0.00025 else { return nil }
+        let l = L10n(lang: lang)
+        if ga < 0.0031 {
+            let p = futurePlaybackClimateParams(at: ga)
+            let slm = Int((p.x * 66.0).rounded())
+            return (
+                badge: l.pick("미래 지형 변화 · 지구온난화 해빙", "Near Future · Global Warming Melt", "近未来・温暖化融解"),
+                title: l.pick("온난화 해빙기 (+\(slm) m)", "Ice-Free Warming (+\(slm) m)", "温暖化融解期 (+\(slm) m)"),
+                subtitle: l.pick("그린란드·남극 빙상 융해 → 플로리다·네덜란드·방글라데시·서해안 저지대 침수",
+                                 "Greenland & Antarctic melt floods Florida, Netherlands, Bangladesh & coastal deltas",
+                                 "グリーンランド・南極氷床が融解し、世界各地の沿岸低地が浸水"),
+                hex: 0xEF4444
+            )
+        } else if ga < 0.0062 {
+            let p = futurePlaybackClimateParams(at: ga)
+            let slm = Int((p.x * 130.0).rounded())
+            return (
+                badge: l.pick("미래 지형 변화 · 밀란코비치 빙하기", "Near Future · Milankovitch Ice Age", "近未来・ミランコビッチ氷河期"),
+                title: l.pick("차기 극대 빙하기 (\(slm) m)", "Next Glacial Maximum (\(slm) m)", "次期極大氷河期 (\(slm) m)"),
+                subtitle: l.pick("서해·도거랜드·베링 육교 노출 · 북미 로렌타이드 & 북유럽 페노스칸디아 빙상 피복",
+                                 "Yellow Sea, Doggerland & Beringia emerge; Laurentide & Fennoscandian ice sheets expand",
+                                 "黄海・ドッガーランド・ベーリング陸橋が露出し、北米・北欧に巨大氷床"),
+                hex: 0x60A5FA
+            )
+        } else if ga < 0.78 {
+            return (
+                badge: l.pick("먼 미래 · 대륙 재합체 (+2.5~5억 년)", "Deep Future · Final Supercontinent", "遠い未来・最終超大陸"),
+                title: l.pick("마지막 초대륙 · 판구조 둔화", "Final Supercontinent (Pangaea Proxima)", "最後の超大陸・プレート減速"),
+                subtitle: l.pick("대서양이 닫히며 모든 대륙이 하나의 건조한 초대륙으로 재결합하고 판구조 운동이 서서히 멈춤",
+                                 "Oceans close as continents fuse into a single arid supercontinent while mantle cooling slows tectonics",
+                                 "大西洋が閉じ全大陸が最後の超大陸へ再結合し、プレート運動が減速"),
+                hex: 0xF59E0B
+            )
+        } else if ga < 1.85 {
+            return (
+                badge: l.pick("생물권 종말 · 태양 광도 +10% (+10억 년)", "End of Biosphere · +10% Brighter Sun", "生物圏の終焉・太陽光度+10%"),
+                title: l.pick("해양 증발 & 생명체 절멸", "Moist Greenhouse & Ocean Loss", "海洋蒸発と生命の絶滅"),
+                subtitle: l.pick("태양 광도 증가로 습윤 온실 폭주가 일어나 바다가 우주로 증발하고 다세포 생명이 종말을 맞음",
+                                 "Rising solar luminosity triggers moist-greenhouse ocean evaporation, ending complex life on Earth",
+                                 "太陽光度増大で湿潤温室暴走が起き、海が蒸発して複雑な生命が終焉"),
+                hex: 0xEA580C
+            )
+        } else if ga < 3.45 {
+            return (
+                badge: l.pick("태양 적색거성화 · 은하 병합 개시", "Red Giant Phase · Milkomeda Merger", "赤色巨星化・銀河合体開始"),
+                title: l.pick("작열하는 사막 지구 & 은하 충돌", "Scorched Planet & Galactic Merger", "灼熱の砂漠地球と銀河合体"),
+                subtitle: l.pick("바다가 완전히 증발한 적갈색 지각 위 하늘에서 우리은하와 안드로메다은하의 충돌이 진행됨",
+                                 "Across a parched crimson crust, the Sun swells as the Milky Way and Andromeda collide overhead",
+                                 "海が消えた赤褐色の地殻の上空で、天の川銀河とアンドロメダ銀河が衝突"),
+                hex: 0xF97316
+            )
+        } else {
+            return (
+                badge: l.pick("지구 종말 · +50억 년 (태양 적색거성)", "End of Earth · +5.0 Ga Red Giant", "地球の終焉・+50億年 赤色巨星"),
+                title: l.pick("적색거성 팽창 & 지구 지각 재용융", "Red Giant Engulfment & Magma Remelt", "赤色巨星膨張と地殻再溶融"),
+                subtitle: l.pick("거대하게 팽창한 적색거성 태양 아래 지구 대기가 벗겨지고 암석 지각이 다시 용암 바다로 녹아내림",
+                                 "Beneath the swollen Red Giant Sun, Earth’s atmosphere strips away and crust remelts into magma",
+                                 "膨張した赤色巨星の太陽のもと、大気が剥ぎ取られ地殻が再びマグマの海へ"),
+                hex: 0xDC2626
+            )
         }
     }
 
@@ -243,7 +327,7 @@ enum CosmicCatalog {
     }
 
     static func formatCosmicTime(_ ga: Double, lang: AppLang) -> String {
-        if abs(ga) < 0.0005 {
+        if abs(ga) < 0.00025 {
             return L10n(lang: lang).pick("현재", "Present", "現在")
         }
         // Within 0..320 Ma -> reuse exact Ma formatting
@@ -265,7 +349,13 @@ enum CosmicCatalog {
                 return L10n(lang: lang).ageText(ma)
             }
         } else {
-            // Future (+Ga)
+            // Near-Future Anthropocene & Milankovitch Climate Epoch (+0.00025 .. +0.0062 Ga)
+            if ga < 0.0031 {
+                return L10n(lang: lang).pick("가까운 미래 · 온난화 (+수천 년)", "Near Future · Warming (+kyr)", "近未来・温暖化（+数千年）")
+            } else if ga < 0.0062 {
+                return L10n(lang: lang).pick("미래 빙하기 (+10만 년)", "Future Ice Age (+100 kyr)", "未来氷河期（+10万年）")
+            }
+            // Deep Future (+0.0062 .. +5.00 Ga)
             if ga >= 1.0 {
                 switch lang {
                 case .ko: return String(format: "%.1f억 년 후 (미래)", ga * 10.0).replacingOccurrences(of: ".0억", with: "억")
@@ -273,7 +363,7 @@ enum CosmicCatalog {
                 case .ja: return String(format: "%.1f億年後（未来）", ga * 10.0).replacingOccurrences(of: ".0億", with: "億")
                 }
             } else {
-                let ma = Int((ga * 1000.0).rounded())
+                let ma = max(1, Int((ga * 1000.0).rounded()))
                 switch lang {
                 case .ko: return "\(ma)백만 년 후 (미래)"
                 case .en: return "+\(ma) million years (Future)"

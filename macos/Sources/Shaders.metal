@@ -316,16 +316,21 @@ fragment float4 skyFrag(SkyOut in [[stage_in]], constant Uniforms& u [[buffer(0)
         nebCol += cGold * (coreGlow * 0.85 + disk * 0.35 + max(0.0, neb2) * 0.25 * exp(-r * 1.4));
         darkSky += nebCol * 0.58 * nebVis;
     }
-    // Special Red Giant Sun & Milky Way–Andromeda Merger (+1.55 .. +5.0 Ga, smoothly faded by w8!)
+    // Special Red Giant Sun & Milky Way–Andromeda Merger (+1.60 .. +5.0 Ga, smoothly surging into Earth's End!)
     if (w8 > 0.002) {
         float t = u.params2.w * 0.04;
-        float rgDist = length(p - float2(-0.72, 0.38));
-        float rgGlow = exp(-rgDist * 1.65);
-        float rgCore = exp(-rgDist * 5.2);
+        float endSurge = smoothstep(2.7, 5.0, u.cosmic.z);
+        float2 rgPos = mix(float2(-0.74, 0.40), float2(-0.56, 0.28), endSurge);
+        float rgDist = length(p - rgPos);
+        float rgGlow = exp(-rgDist * mix(1.65, 0.92, endSurge));
+        float rgCore = exp(-rgDist * mix(5.2, 2.25, endSurge));
+        float rgDisk = smoothstep(mix(0.14, 0.40, endSurge), mix(0.08, 0.26, endSurge), rgDist) * endSurge;
         // Andromeda–Milky Way tidal luminous spiral ribbon
         float band = exp(-pow((p.y - 0.15) * 3.4 - p.x * 1.15, 2.0)) * exp(-r * 0.75);
         float dust = fbm2(float3(p * 3.2, t)) * 0.5 + 0.5;
-        darkSky += (float3(0.88, 0.24, 0.12) * rgGlow * 0.58 + float3(1.0, 0.74, 0.42) * rgCore * 0.75) * w8;
+        darkSky += (float3(0.92, 0.22, 0.08) * rgGlow * mix(0.58, 1.05, endSurge)
+                  + float3(1.00, 0.68, 0.30) * rgCore * mix(0.75, 1.15, endSurge)
+                  + float3(1.00, 0.44, 0.14) * rgDisk * 0.85) * w8;
         darkSky += float3(0.68, 0.76, 0.98) * band * dust * 0.42 * w8;
     }
 
@@ -507,6 +512,9 @@ TerrainSample sampleTerrainAt(float2 uv,
         }
     } else if (mood == 3 || mood == 4 || mood == 6 || mood == 7) {
         float val = deepTimeContinentValue(mood, localP);
+        // In Deep Future (+0.75 .. +1.95 Ga), rising solar luminosity boils oceans away exposing salt basins!
+        float evap = (mood == 7) ? smoothstep(0.75, 1.95, u.cosmic.z) : 0.0;
+        val += evap * 0.42;
         out.land = smoothstep(-0.08, 0.08, val);
         out.shelf = smoothstep(-0.22, -0.02, val);
         if (val > 0.0) {
@@ -516,7 +524,7 @@ TerrainSample sampleTerrainAt(float2 uv,
         } else {
             out.bathy = clamp(-val * 1.9, 0.0, 1.0);
         }
-        out.aridity = (mood == 7) ? 0.68 : 0.18;
+        out.aridity = (mood == 7) ? mix(0.68, 1.00, evap) : 0.18;
     }
     return out;
 }
@@ -1133,11 +1141,22 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
     }
 
     if (w8 > 0.001) {
-        // Red Giant Sun phase (+1.55 .. +5.0 Ga): oceans smoothly evaporate & continents scorch crimson-bronze
+        // Red Giant Sun phase (+1.60 .. +5.0 Ga): scorched crimson-bronze crust -> solar engulfment & molten magma remelt (+3.2..+5.0 Ga)!
+        float engulf = smoothstep(3.15, 4.95, u.cosmic.z);
         float cont = fbm4(localP * 3.2);
-        float3 rgAlbedo = mix(float3(0.34, 0.16, 0.12), float3(0.76, 0.42, 0.20), smoothstep(-0.35, 0.45, cont));
-        float heat = smoothstep(0.15, 0.95, dot(N, L));
-        float3 rgEmiss = float3(0.52, 0.14, 0.04) * heat * 0.45;
+        float3 scorchedAlbedo = mix(float3(0.32, 0.15, 0.11), float3(0.78, 0.42, 0.19), smoothstep(-0.35, 0.45, cont));
+        float3 charAlbedo = mix(float3(0.14, 0.08, 0.08), float3(0.36, 0.15, 0.10), smoothstep(-0.3, 0.5, cont));
+        float3 rgAlbedo = mix(scorchedAlbedo, charAlbedo, engulf * 0.80);
+
+        float heat = smoothstep(-0.05, 0.95, dot(N, L));
+        float3 rgEmiss = float3(0.58, 0.16, 0.04) * heat * mix(0.45, 0.95, engulf);
+        if (engulf > 0.005) {
+            float crack = 1.0 - abs(snoise3(localP * 5.8 + float3(cont * 0.75, u.params2.w * 0.015, 0.0)));
+            float meltThresh = mix(0.92, 0.56, engulf * (0.65 + 0.35 * heat));
+            float magma = smoothstep(meltThresh, 0.97, crack) * engulf;
+            float3 lavaCol = mix(float3(0.96, 0.24, 0.03), float3(1.00, 0.86, 0.34), magma) * magma * 1.65;
+            rgEmiss += lavaCol;
+        }
         if (contWeight <= 0.001) {
             albedo = rgAlbedo;
             emissive = rgEmiss;

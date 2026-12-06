@@ -784,13 +784,19 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // Smooth real-time Future Climate Scenario OR Human Lineage LGM Paleocoastline morphing!
+        // Smooth real-time Future Climate Scenario, Near-Future Playback Morph, OR Human Lineage LGM Paleocoastlines!
         let targetClim: SIMD4<Float> = {
             guard state.mode == .drift && liveCosmicScale < 0.35 && abs(liveCosmicTimeGa) < 0.01 else { return .zero }
             if state.rightPanelTab == .lineage && state.lineageSyncIceAgeCoast {
                 return HumanLineageCatalog.paleoClimateParams(forKya: liveLineageTimeKya)
             }
-            return state.futureScenario.gpuParams
+            if state.futureScenario != .present {
+                return state.futureScenario.gpuParams
+            }
+            if liveCosmicTimeGa > 0.00025 && liveCosmicTimeGa < 0.0063 {
+                return CosmicCatalog.futurePlaybackClimateParams(at: liveCosmicTimeGa)
+            }
+            return .zero
         }()
         if reduceMotion {
             renderedClimateParams = targetClim
@@ -956,16 +962,48 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 } else {
                     liveCosmicTimeGa = nextGa
                 }
-            } else if liveCosmicTimeGa >= -0.3205 && liveCosmicTimeGa <= 0.0005 {
+            } else if liveCosmicTimeGa >= -0.3205 && liveCosmicTimeGa <= 0.0001 {
+                // Phase 3: Verified 1-Ma-resolution PALEOMAP Continental Drift (320 Ma -> 0 Ma) -> flows seamlessly into Phase 4 Future!
                 let nextT = liveTimeMa - 15.0 * state.speed * dt
                 if nextT <= 0.0 {
                     liveTimeMa = 0.0
-                    liveCosmicTimeGa = 0.0
-                    state.playing = false
+                    liveCosmicTimeGa = 0.00026
                     forceUISync = true
                 } else {
                     liveTimeMa = nextT
                     liveCosmicTimeGa = -nextT / 1000.0
+                }
+            } else if liveCosmicTimeGa < 0.0062 {
+                // Phase 4: Near-Future Global Warming (+66 m Ice-Free) -> Next Milankovitch Ice Age (-130 m) Terrain Cycle (~11 sec)
+                liveTimeMa = 0.0
+                let nextGa = liveCosmicTimeGa + 0.00054 * state.speed * dt
+                if nextGa >= 0.0062 {
+                    liveCosmicTimeGa = 0.0062
+                    forceUISync = true
+                } else {
+                    liveCosmicTimeGa = nextGa
+                }
+            } else {
+                // Phase 5: Deep Future Final Supercontinent -> Ocean Evaporation (+1 Ga) -> Red Giant Engulfment & Earth's End (+5.0 Ga)!
+                liveTimeMa = 0.0
+                let ga = liveCosmicTimeGa
+                let rateGaPerSec: Double
+                if ga < 0.55 {
+                    rateGaPerSec = 0.13        // Present continents smoothly converge into Final Supercontinent
+                } else if ga < 1.65 {
+                    rateGaPerSec = 0.26        // +10% solar luminosity boils oceans & ends biosphere (+1.1 Ga)
+                } else if ga < 3.30 {
+                    rateGaPerSec = 0.45        // Scorched crimson desert planet & Milky Way–Andromeda merger
+                } else {
+                    rateGaPerSec = 0.38        // Swelling Red Giant Sun remelts Earth's crust into molten magma (+5.0 Ga End)
+                }
+                let nextGa = ga + rateGaPerSec * state.speed * dt
+                if nextGa >= CosmicCatalog.maxGa {
+                    liveCosmicTimeGa = CosmicCatalog.maxGa
+                    state.playing = false
+                    forceUISync = true
+                } else {
+                    liveCosmicTimeGa = nextGa
                 }
             }
         }
@@ -1012,10 +1050,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 velLon = 0; velLat = 0
             }
             let inSpace = (state.mode == .drift && liveCosmicScale > 0.25)
-            let liveVerified = (state.mode == .globe) || (liveCosmicScale < 0.36 && liveCosmicTimeGa >= -0.3205 && liveCosmicTimeGa <= 0.0005)
+            let liveVerified = (state.mode == .globe) || (liveCosmicScale < 0.36 && liveCosmicTimeGa >= -0.3205 && liveCosmicTimeGa <= 0.00025)
+            let futureShowcaseSpin = (state.mode == .drift && state.playing && liveCosmicTimeGa > 0.00025 && !reduceMotion)
             let cosmicSlowSpin = (state.mode == .drift && (!liveVerified || inSpace) && !reduceMotion)
-            if ((state.autoRotate && state.hoveredCapital == nil && abs(velLon) < 0.02) || cosmicSlowSpin) && !reduceMotion && state.cosmicJourney == .none {
-                lonDeg += dt * (inSpace ? 3.2 : (cosmicSlowSpin ? 4.5 : 7.2))
+            if ((state.autoRotate && state.hoveredCapital == nil && abs(velLon) < 0.02) || cosmicSlowSpin || futureShowcaseSpin) && !reduceMotion && state.cosmicJourney == .none {
+                lonDeg += dt * (inSpace ? 3.2 : (futureShowcaseSpin ? 6.0 : (cosmicSlowSpin ? 4.5 : 7.2)))
             }
         }
 
