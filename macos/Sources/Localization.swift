@@ -13,7 +13,7 @@ enum AppLang: String, CaseIterable, Identifiable {
 }
 
 enum AppMode: String, CaseIterable, Identifiable {
-    case drift, globe, maps
+    case drift, globe
     var id: String { rawValue }
 }
 

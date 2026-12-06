@@ -105,7 +105,6 @@ swiftc \
     "$SCRIPT_DIR/Sources/HumanLineagePanel.swift" \
     "$SCRIPT_DIR/Sources/EraFaunaView.swift" \
     "$SCRIPT_DIR/Sources/InspectorView.swift" \
-    "$SCRIPT_DIR/Sources/MapsGalleryView.swift" \
     "$SCRIPT_DIR/Sources/ContentView.swift" \
     "$SCRIPT_DIR/Sources/GridGlobeApp.swift" \
     -o "$MACOS_DIR/GridGlobe"

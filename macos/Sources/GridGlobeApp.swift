@@ -22,7 +22,6 @@ struct GridGlobeApp: App {
                     state.exportHighResPNG()
                 }
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(state.mode == .maps)
             }
 
             CommandMenu(state.l10n.pick("탐색", "Navigate", "ナビゲート")) {
@@ -30,8 +29,6 @@ struct GridGlobeApp: App {
                     .keyboardShortcut("1", modifiers: .command)
                 Button(state.l10n.modeGlobe) { state.mode = .globe }
                     .keyboardShortcut("2", modifiers: .command)
-                Button(state.l10n.modeMaps) { state.mode = .maps }
-                    .keyboardShortcut("3", modifiers: .command)
 
                 Divider()
 
@@ -57,7 +54,6 @@ struct GridGlobeApp: App {
 
                 Button(state.l10n.searchTitle) { state.showSearch = true }
                     .keyboardShortcut("f", modifiers: .command)
-                    .disabled(state.mode == .maps)
 
                 Button(state.l10n.infoTitle) { state.showInspector = true }
                     .keyboardShortcut("i", modifiers: .command)

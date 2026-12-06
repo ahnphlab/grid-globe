@@ -20,29 +20,17 @@ struct ContentView: View {
     }
 
     var body: some View {
-        ZStack {
-            // Keep MetalGlobeView mounted across Maps tab switches (paused at 0% GPU while hidden!)
-            // eliminating renderer teardown/recreation and shader/buffer re-uploads on tab switches.
-            globeWorkspace
-                .opacity(state.mode == .maps ? 0.0 : 1.0)
-                .allowsHitTesting(state.mode != .maps)
-            if state.mode == .maps {
-                MapsGalleryView(state: state)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: state.mode)
-        .preferredColorScheme(state.theme.colorScheme)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("", selection: $state.mode) {
-                    Text(state.l10n.modeDrift).tag(AppMode.drift)
-                    Text(state.l10n.modeGlobe).tag(AppMode.globe)
-                    Text(state.l10n.modeMaps).tag(AppMode.maps)
+        globeWorkspace
+            .preferredColorScheme(state.theme.colorScheme)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("", selection: $state.mode) {
+                        Text(state.l10n.modeDrift).tag(AppMode.drift)
+                        Text(state.l10n.modeGlobe).tag(AppMode.globe)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 220)
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 310)
-            }
 
             ToolbarItemGroup(placement: .primaryAction) {
                 if state.mode == .drift {
@@ -116,24 +104,22 @@ struct ContentView: View {
                     .help(state.l10n.pick("우주 · 지구 정보 패널 토글 (⌘T)", "Toggle Cosmic Info & Timeline Panel (⌘T)", "宇宙・地球パネル切替 (⌘T)"))
                 }
 
-                if state.mode != .maps {
-                    Button {
-                        state.showSearch.toggle()
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-                    .help("\(state.l10n.searchTitle) (⌘F)")
-                    .popover(isPresented: $state.showSearch, arrowEdge: .bottom) {
-                        CapitalSearchPopover(state: state)
-                    }
-
-                    Button {
-                        state.exportHighResPNG()
-                    } label: {
-                        Image(systemName: "camera")
-                    }
-                    .help("\(state.l10n.exportPNG) (⌘S)")
+                Button {
+                    state.showSearch.toggle()
+                } label: {
+                    Image(systemName: "magnifyingglass")
                 }
+                .help("\(state.l10n.searchTitle) (⌘F)")
+                .popover(isPresented: $state.showSearch, arrowEdge: .bottom) {
+                    CapitalSearchPopover(state: state)
+                }
+
+                Button {
+                    state.exportHighResPNG()
+                } label: {
+                    Image(systemName: "camera")
+                }
+                .help("\(state.l10n.exportPNG) (⌘S)")
 
                 Button {
                     state.showInspector = true

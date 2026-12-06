@@ -253,16 +253,12 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         dirty = true
         lastActiveTime = CACurrentMediaTime()
         if let v = mtkView {
-            if state.mode == .maps {
-                v.isPaused = true
-            } else {
-                if v.preferredFramesPerSecond != nativeMaxHz {
-                    v.preferredFramesPerSecond = nativeMaxHz
-                }
-                if v.isPaused {
-                    lastFrameTime = lastActiveTime
-                    v.isPaused = false
-                }
+            if v.preferredFramesPerSecond != nativeMaxHz {
+                v.preferredFramesPerSecond = nativeMaxHz
+            }
+            if v.isPaused {
+                lastFrameTime = lastActiveTime
+                v.isPaused = false
             }
         }
     }
@@ -1471,12 +1467,6 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         h.combine(Int(view.bounds.height))
         let labelSig = h.finalize()
         let needLabels = (labelSig != lastLabelSignature)
-
-        // Skip GPU rendering completely (0% GPU) while hidden behind MapsGalleryView!
-        if state.mode == .maps {
-            view.isPaused = true
-            return
-        }
 
         let size = view.drawableSize
         guard size.width > 0, size.height > 0,
