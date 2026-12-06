@@ -146,13 +146,6 @@ struct HumanLineagePanel: View {
     @ViewBuilder
     private func timelinePlayerCard(lang: AppLang, l10n: L10n) -> some View {
         let sl = Int(HumanLineageCatalog.estimatedSeaLevelMeters(atKya: state.lineageTimeKya).rounded())
-        let sliderBinding = Binding<Double>(
-            get: { HumanLineageCatalog.sliderFromKya(state.lineageTimeKya) },
-            set: { val in
-                state.lineagePlaying = false
-                state.lineageTimeKya = HumanLineageCatalog.kyaFromSlider(val)
-            }
-        )
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -201,13 +194,11 @@ struct HumanLineagePanel: View {
                     .foregroundStyle(.primary)
             }
 
-            LiquidGlassScrubber(
-                value: sliderBinding,
-                range: 0.0...1.0,
+            LiveLineageScrubberLeaf(
+                clock: state.playheadClock,
+                state: state,
                 palette: (state.lineageFilter == .maternalMt) ? .pink : .sky,
-                isDark: effectiveDark,
-                trackHeight: 8.0,
-                dropletDiameter: 17
+                isDark: effectiveDark
             )
 
             HStack(spacing: 6) {
@@ -757,5 +748,33 @@ struct HumanLineagePanel: View {
                 }
             }
         }
+    }
+}
+
+/// Featherlight 60/120 Hz leaf view for the Human Lineage Liquid-Glass Scrubber
+private struct LiveLineageScrubberLeaf: View {
+    @ObservedObject var clock: PlayheadClockModel
+    let state: AppState
+    let palette: GlassPalette
+    let isDark: Bool
+
+    var body: some View {
+        let sliderBinding = Binding<Double>(
+            get: { HumanLineageCatalog.sliderFromKya(clock.lineageTimeKya) },
+            set: { val in
+                state.lineagePlaying = false
+                let kya = HumanLineageCatalog.kyaFromSlider(val)
+                clock.setKya(kya)
+                state.lineageTimeKya = kya
+            }
+        )
+        LiquidGlassScrubber(
+            value: sliderBinding,
+            range: 0.0...1.0,
+            palette: palette,
+            isDark: isDark,
+            trackHeight: 8.0,
+            dropletDiameter: 17
+        )
     }
 }

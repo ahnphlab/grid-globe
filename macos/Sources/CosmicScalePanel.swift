@@ -216,31 +216,13 @@ struct CosmicScalePanel: View {
                     }
                 }
 
-                // Continuous Logarithmic Scale Scrubber (0.0 Earth .. 8.0 Big Bang) — Liquid-Glass Bar & Droplet!
-                HStack(spacing: 6) {
-                    Text(l10n.pick("지구", "Earth", "地球"))
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    LiquidGlassScrubber(
-                        value: Binding(
-                            get: { state.cosmicScale },
-                            set: { newVal in
-                                state.cosmicJourney = .none
-                                state.playing = false
-                                state.renderer?.cancelScaleAnimation()
-                                state.cosmicScale = newVal
-                            }
-                        ),
-                        range: 0.0...CosmicScaleCatalog.maxScale,
-                        palette: s > 0.35 ? .sky : .pink,
-                        isDark: colorScheme == .dark || state.spaceDarkness > 0.5,
-                        trackHeight: 7.5,
-                        dropletDiameter: 16
-                    )
-                    Text(l10n.pick("태초", "Origin", "太古"))
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
+                // Continuous Logarithmic Scale Scrubber (0.0 Earth .. 8.0 Big Bang) — Locked 60/120 Hz Liquid-Glass Leaf!
+                LiveCosmicScaleScrubberLeaf(
+                    clock: state.playheadClock,
+                    state: state,
+                    l10n: l10n,
+                    isDark: colorScheme == .dark || state.spaceDarkness > 0.5
+                )
             }
 
             // 4. Genesis Journey Action Controls
@@ -500,6 +482,43 @@ struct CosmicScalePanel: View {
         HStack(spacing: 3) {
             Circle().fill(c).frame(width: 6, height: 6)
             Text(label).font(.system(size: 8.8, weight: .medium)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Featherlight 60/120 Hz leaf view for the Cosmic Scale Liquid-Glass Scrubber
+private struct LiveCosmicScaleScrubberLeaf: View {
+    @ObservedObject var clock: PlayheadClockModel
+    let state: AppState
+    let l10n: L10n
+    let isDark: Bool
+
+    var body: some View {
+        let s = clock.cosmicScale
+        HStack(spacing: 6) {
+            Text(l10n.pick("지구", "Earth", "地球"))
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.secondary)
+            LiquidGlassScrubber(
+                value: Binding(
+                    get: { clock.cosmicScale },
+                    set: { newVal in
+                        state.cosmicJourney = .none
+                        state.playing = false
+                        state.renderer?.cancelScaleAnimation()
+                        clock.setScale(newVal)
+                        state.cosmicScale = newVal
+                    }
+                ),
+                range: 0.0...CosmicScaleCatalog.maxScale,
+                palette: s > 0.35 ? .sky : .pink,
+                isDark: isDark,
+                trackHeight: 7.5,
+                dropletDiameter: 16
+            )
+            Text(l10n.pick("태초", "Origin", "太古"))
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.secondary)
         }
     }
 }

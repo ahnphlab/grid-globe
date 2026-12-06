@@ -16,10 +16,93 @@ final class OverlayLabelsModel: ObservableObject {
     @Published var lineageLabels: [LineageScreenLabel] = []
 }
 
+/// Isolated 60/120 Hz live clock observed ONLY by featherlight leaf Liquid-Glass playhead bars,
+/// crystal droplets, and scrubbers — delivering locked native display-rate motion with ZERO whole-panel layout diffing!
+@MainActor
+final class PlayheadClockModel: ObservableObject {
+    private(set) var cosmicTimeGa: Double = -13.80
+    private(set) var cosmicScale: Double = CosmicScaleCatalog.maxScale
+    private(set) var lineageTimeKya: Double = 0.0
+
+    func update(ga: Double, scale: Double, kya: Double) {
+        let changed = abs(cosmicTimeGa - ga) > 1e-7
+            || abs(cosmicScale - scale) > 1e-7
+            || abs(lineageTimeKya - kya) > 1e-6
+        guard changed else { return }
+        objectWillChange.send()
+        cosmicTimeGa = ga
+        cosmicScale = scale
+        lineageTimeKya = kya
+    }
+
+    func setGa(_ ga: Double) { update(ga: ga, scale: cosmicScale, kya: lineageTimeKya) }
+    func setScale(_ scale: Double) { update(ga: cosmicTimeGa, scale: scale, kya: lineageTimeKya) }
+    func setKya(_ kya: Double) { update(ga: cosmicTimeGa, scale: cosmicScale, kya: kya) }
+}
+
+/// Continuously-interpolated accordion geometry for the left vertical chronology rail
+/// so unfolding transitions (Cosmic -> Earth -> Proterozoic -> Phanerozoic -> Cenozoic) glide smoothly at 60/120 Hz.
+struct AccordionBounds: Equatable {
+    var hiGa: Double
+    var loGa: Double
+    var uTop: CGFloat
+    var uBot: CGFloat
+    var focusBlend: CGFloat // 0 = full linear cosmic, 1 = focused accordion
+
+    static func target(for focus: AccordionFocus) -> AccordionBounds {
+        switch focus {
+        case .cosmic:      return AccordionBounds(hiGa: 5.0, loGa: -13.8, uTop: 0.0, uBot: 1.0, focusBlend: 0.0)
+        case .earth:       return AccordionBounds(hiGa: 0.0, loGa: -4.56, uTop: 0.12, uBot: 0.84, focusBlend: 1.0)
+        case .proterozoic: return AccordionBounds(hiGa: -0.5388, loGa: -2.50, uTop: 0.16, uBot: 0.84, focusBlend: 1.0)
+        case .phanerozoic: return AccordionBounds(hiGa: 0.0, loGa: -0.5388, uTop: 0.10, uBot: 0.82, focusBlend: 1.0)
+        case .cenozoic:    return AccordionBounds(hiGa: 0.0, loGa: -0.066, uTop: 0.10, uBot: 0.82, focusBlend: 1.0)
+        }
+    }
+
+    func yPosition(forGa ga: Double, top: CGFloat, height: CGFloat) -> CGFloat {
+        let u: CGFloat
+        if ga >= hiGa {
+            let span = max(1e-6, CosmicCatalog.maxGa - hiGa)
+            let f = CGFloat((CosmicCatalog.maxGa - ga) / span)
+            u = f * uTop
+        } else if ga >= loGa {
+            let span = max(1e-6, hiGa - loGa)
+            let f = CGFloat((hiGa - ga) / span)
+            u = uTop + f * (uBot - uTop)
+        } else {
+            let span = max(1e-6, loGa - CosmicCatalog.minGa)
+            let f = CGFloat((loGa - ga) / span)
+            u = uBot + f * (1.0 - uBot)
+        }
+        return top + max(0, min(1, u)) * height
+    }
+
+    func ga(fromY y: CGFloat, top: CGFloat, height: CGFloat) -> Double {
+        let u = max(0, min(1, (y - top) / max(1, height)))
+        if uTop > 1e-4 && u <= uTop {
+            let f = Double(u / uTop)
+            return CosmicCatalog.maxGa - f * (CosmicCatalog.maxGa - hiGa)
+        } else if u <= uBot || uBot >= 0.9999 {
+            let f = Double((u - uTop) / max(1e-5, uBot - uTop))
+            return hiGa - f * (hiGa - loGa)
+        } else {
+            let f = Double((u - uBot) / max(1e-5, 1.0 - uBot))
+            return loGa - f * (loGa - CosmicCatalog.minGa)
+        }
+    }
+}
+
+@MainActor
+final class AccordionMorphModel: ObservableObject {
+    @Published var bounds: AccordionBounds = AccordionBounds.target(for: .cosmic)
+}
+
 @MainActor
 final class AppState: ObservableObject {
     let dataset: GridGlobeDataset
     let overlayLabels = OverlayLabelsModel()
+    let playheadClock = PlayheadClockModel()
+    let accordionMorph = AccordionMorphModel()
 
     @Published var lang: AppLang {
         didSet { UserDefaults.standard.set(lang.rawValue, forKey: "gridGlobe.lang") }
@@ -61,6 +144,7 @@ final class AppState: ObservableObject {
                 if abs(timeMa - ma) > 1e-4 { timeMa = ma }
             }
             if !(renderer?.isSyncingToState ?? false) {
+                playheadClock.setGa(cosmicTimeGa)
                 renderer?.syncLiveFromState()
             }
             renderer?.markDirty()
@@ -107,6 +191,7 @@ final class AppState: ObservableObject {
                 }
             }
             if !(renderer?.isSyncingToState ?? false) {
+                playheadClock.setScale(cosmicScale)
                 renderer?.syncLiveFromState()
             }
             renderer?.markDirty()
@@ -157,6 +242,7 @@ final class AppState: ObservableObject {
     @Published var lineageTimeKya: Double = 0.0 {
         didSet {
             if !(renderer?.isSyncingToState ?? false) {
+                playheadClock.setKya(lineageTimeKya)
                 renderer?.syncLiveFromState()
             }
             renderer?.markDirty()
@@ -287,6 +373,8 @@ final class AppState: ObservableObject {
             self.rightPanelTab = .timeline
             self.cosmicJourney = .none
             self.playing = false
+            self.playheadClock.update(ga: 0.0, scale: 0.0, kya: 0.0)
+            self.accordionMorph.bounds = AccordionBounds.target(for: .phanerozoic)
         } else {
             self.cosmicScale = CosmicScaleCatalog.maxScale
             self.cosmicTimeGa = -13.80
@@ -296,6 +384,8 @@ final class AppState: ObservableObject {
             self.cosmicGenesisLinked = true
             self.cosmicJourney = .descentToEarth
             self.playing = true
+            self.playheadClock.update(ga: -13.80, scale: CosmicScaleCatalog.maxScale, kya: 0.0)
+            self.accordionMorph.bounds = AccordionBounds.target(for: .cosmic)
         }
     }
 
@@ -468,9 +558,7 @@ final class AppState: ObservableObject {
             desired = .cenozoic
         }
         if accordionFocus != desired {
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
-                accordionFocus = desired
-            }
+            accordionFocus = desired
         }
     }
 

@@ -213,6 +213,34 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         liveCosmicTimeGa = state.cosmicTimeGa
         liveTimeMa = state.timeMa
         liveLineageTimeKya = state.lineageTimeKya
+        state.playheadClock.update(ga: liveCosmicTimeGa, scale: liveCosmicScale, kya: liveLineageTimeKya)
+    }
+
+    /// Drives featherlight leaf Liquid-Glass playhead bars, crystal droplets, scrubbers,
+    /// and left accordion unfolding at locked native 60/120 Hz (0 Hz when paused/settled!).
+    private func pushLivePlayheadClock(dt: Double, reduceMotion: Bool) {
+        state.playheadClock.update(ga: liveCosmicTimeGa, scale: liveCosmicScale, kya: liveLineageTimeKya)
+
+        // Continuously ease Left Chronology accordion bounds toward active AccordionFocus at 60/120 Hz!
+        let target = AccordionBounds.target(for: state.accordionFocus)
+        var cur = state.accordionMorph.bounds
+        let diff = abs(cur.hiGa - target.hiGa)
+            + abs(cur.loGa - target.loGa)
+            + Double(abs(cur.uTop - target.uTop) + abs(cur.uBot - target.uBot) + abs(cur.focusBlend - target.focusBlend))
+        if diff > 1e-4 {
+            if reduceMotion || diff < 8e-4 {
+                cur = target
+            } else {
+                let k = 1.0 - exp(-dt * 8.5)
+                let kf = CGFloat(k)
+                cur.hiGa += (target.hiGa - cur.hiGa) * k
+                cur.loGa += (target.loGa - cur.loGa) * k
+                cur.uTop += (target.uTop - cur.uTop) * kf
+                cur.uBot += (target.uBot - cur.uBot) * kf
+                cur.focusBlend += (target.focusBlend - cur.focusBlend) * kf
+            }
+            state.accordionMorph.bounds = cur
+        }
     }
 
     /// Publishes high-FPS GPU playback state back to SwiftUI HUD/panels at a smooth throttled ~15 Hz cadence
@@ -828,7 +856,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         }
         if lineageActiveNow && state.lineagePlaying {
             let kya = liveLineageTimeKya
-            let rateKyaPerSec: Double = (kya > 90.0) ? 28.0 : ((kya > 30.0) ? 5.6 : 4.2)
+            let tFast = max(0.0, min(1.0, (kya - 70.0) / 45.0))
+            let sFast = tFast * tFast * (3.0 - 2.0 * tFast)
+            let tMid = max(0.0, min(1.0, (kya - 22.0) / 22.0))
+            let sMid = tMid * tMid * (3.0 - 2.0 * tMid)
+            let rateKyaPerSec: Double = 4.2 + 1.5 * sMid + 22.0 * sFast
             let nextKya = kya - rateKyaPerSec * state.speed * dt
             if nextKya <= 0.0 {
                 liveLineageTimeKya = 0.0
@@ -964,8 +996,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 rateGaPerSec -= 0.26 * (1.0 - sRamp(-4.05, -3.55, ga))                       // Hadean cooling
                 rateGaPerSec -= 0.30 * (sRamp(-2.65, -2.42, ga) * (1.0 - sRamp(-2.18, -1.92, ga))) // 1st Snowball
                 rateGaPerSec -= 0.32 * (sRamp(-0.96, -0.76, ga) * (1.0 - sRamp(-0.56, -0.44, ga))) // 2nd Snowball
-                rateGaPerSec -= 0.36 * sRamp(-0.58, -0.34, ga)                               // Smooth entry into 320 Ma
-                rateGaPerSec = max(0.12, rateGaPerSec)
+                rateGaPerSec -= 0.45 * sRamp(-0.56, -0.32, ga)                               // Silky deceleration into 320 Ma
+                rateGaPerSec = max(0.035, rateGaPerSec)
                 let nextGa = ga + rateGaPerSec * state.speed * dt
                 if nextGa >= -0.320 {
                     liveCosmicTimeGa = -0.320
@@ -976,7 +1008,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 }
             } else if liveCosmicTimeGa >= -0.3205 && liveCosmicTimeGa <= 0.0001 {
                 // Phase 3: Verified 1-Ma-resolution PALEOMAP Continental Drift (320 Ma -> 0 Ma) -> flows seamlessly into Phase 4 Future!
-                let nextT = liveTimeMa - 15.0 * state.speed * dt
+                let entryBoost = 9.0 * sRamp(288.0, 320.0, liveTimeMa) // Smoothly matches Phase 2 exit velocity
+                let nextT = liveTimeMa - (15.0 + entryBoost) * state.speed * dt
                 if nextT <= 0.0 {
                     liveTimeMa = 0.0
                     liveCosmicTimeGa = 0.00026
@@ -999,8 +1032,9 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 // Phase 5: Deep Future Final Supercontinent -> Ocean Evaporation (+1 Ga) -> Red Giant Engulfment & Earth's End (+5.0 Ga)!
                 liveTimeMa = 0.0
                 let ga = liveCosmicTimeGa
-                // C1-smooth variable rate from Supercontinent (0.13) -> Ocean Evaporation (0.28) -> Scorched (0.44) -> Red Giant End (0.36)
-                let rateGaPerSec = 0.13
+                // C1-smooth variable rate ramping smoothly from Near-Future (0.035) -> Supercontinent (0.13) -> Evaporation (0.29) -> Red Giant (0.37)
+                let rateGaPerSec = 0.035
+                    + 0.095 * sRamp(0.0062, 0.14, ga)
                     + 0.16 * sRamp(0.35, 0.85, ga)
                     + 0.16 * sRamp(1.40, 2.05, ga)
                     - 0.08 * sRamp(3.10, 3.70, ga)
@@ -1015,7 +1049,10 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // Throttled ~15 Hz UI sync so SwiftUI stays crisp while GPU stays locked 60/120 FPS!
+        // Full native 60/120 Hz push for featherlight leaf Liquid-Glass playheads, droplets & accordion morphing!
+        pushLivePlayheadClock(dt: dt, reduceMotion: reduceMotion)
+
+        // Throttled ~12 Hz UI sync for heavy text/badge SwiftUI panels so GPU stays locked 60/120 FPS!
         pushLiveToState(force: forceUISync, now: now)
 
         // Detect direct era click-jumps (|ΔGa| > 0.16) and run a silky 0.52s cross-phase morph instead of snapping!

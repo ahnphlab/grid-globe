@@ -242,28 +242,64 @@ enum CosmicScaleCatalog {
         (8.00, -13.8000)   // Big Bang & Cosmic Inflation (t ≈ 10^-36 s)
     ]
 
-    static func genesisTimeGa(forScale s: Double) -> Double {
-        let clamped = max(0.0, min(maxScale, s))
-        for i in 0..<(genesisKnots.count - 1) {
-            let a = genesisKnots[i], b = genesisKnots[i + 1]
-            if clamped <= b.s {
-                let f = (clamped - a.s) / max(1e-6, b.s - a.s)
-                return a.ga + (b.ga - a.ga) * f
+    /// Fritsch-Carlson Monotone Cubic Hermite (PCHIP) interpolation:
+    /// Preserves exact scientific anchor knots & strict monotonicity while making velocity C¹-continuous
+    /// (eliminating abrupt speed kinks on the moving glass playhead bars & cosmic descent timeline!).
+    private static func monotoneCubicEval(knots: [(s: Double, ga: Double)], s: Double) -> Double {
+        let n = knots.count
+        guard n >= 2 else { return knots.first?.ga ?? -13.80 }
+        let clamped = max(knots[0].s, min(knots[n - 1].s, s))
+        if clamped <= knots[0].s { return knots[0].ga }
+        if clamped >= knots[n - 1].s { return knots[n - 1].ga }
+
+        // Compute secant slopes d[i] = Δga / Δs
+        var h = [Double](repeating: 0, count: n - 1)
+        var d = [Double](repeating: 0, count: n - 1)
+        for i in 0..<(n - 1) {
+            h[i] = max(1e-9, knots[i + 1].s - knots[i].s)
+            d[i] = (knots[i + 1].ga - knots[i].ga) / h[i]
+        }
+
+        // Compute C¹ monotone tangents m[i] via weighted harmonic mean
+        var m = [Double](repeating: 0, count: n)
+        m[0] = d[0]
+        m[n - 1] = d[n - 2]
+        for i in 1..<(n - 1) {
+            if d[i - 1] * d[i] <= 0.0 {
+                m[i] = 0.0
+            } else {
+                let w1 = 2.0 * h[i] + h[i - 1]
+                let w2 = h[i] + 2.0 * h[i - 1]
+                m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
             }
         }
-        return -13.80
+
+        // Clamp endpoint tangents to prevent any overshoot near s=0 or s=8
+        if abs(d[0]) > 1e-9 { m[0] = max(-3.0 * abs(d[0]), min(3.0 * abs(d[0]), m[0])) }
+        if abs(d[n - 2]) > 1e-9 { m[n - 1] = max(-3.0 * abs(d[n - 2]), min(3.0 * abs(d[n - 2]), m[n - 1])) }
+
+        // Locate segment and evaluate cubic Hermite polynomial
+        for i in 0..<(n - 1) {
+            if clamped <= knots[i + 1].s {
+                let t = (clamped - knots[i].s) / h[i]
+                let t2 = t * t
+                let t3 = t2 * t
+                let h00 = 2.0 * t3 - 3.0 * t2 + 1.0
+                let h10 = t3 - 2.0 * t2 + t
+                let h01 = -2.0 * t3 + 3.0 * t2
+                let h11 = t3 - t2
+                return h00 * knots[i].ga + h10 * h[i] * m[i] + h01 * knots[i + 1].ga + h11 * h[i] * m[i + 1]
+            }
+        }
+        return knots[n - 1].ga
+    }
+
+    static func genesisTimeGa(forScale s: Double) -> Double {
+        monotoneCubicEval(knots: genesisKnots, s: s)
     }
 
     static func descentTimeGa(forScale s: Double) -> Double {
-        let clamped = max(0.0, min(maxScale, s))
-        for i in 0..<(descentKnots.count - 1) {
-            let a = descentKnots[i], b = descentKnots[i + 1]
-            if clamped <= b.s {
-                let f = (clamped - a.s) / max(1e-6, b.s - a.s)
-                return a.ga + (b.ga - a.ga) * f
-            }
-        }
-        return -13.80
+        monotoneCubicEval(knots: descentKnots, s: s)
     }
 
     static func log10Meters(forScale s: Double) -> Double {

@@ -220,63 +220,65 @@ struct CosmicTimelinePanel: View {
 
     private func cosmicLinearBar(ga: Double, ink: Color, mute: Color, lang: AppLang) -> some View {
         let dark = isDark
+        let barY: CGFloat = 11, barH: CGFloat = 14
         return GeometryReader { g in
             let W = g.size.width
             let xOf: (Double) -> CGFloat = { v in
                 CGFloat((v - CosmicCatalog.minGa) / CosmicCatalog.spanGa) * W
             }
-            Canvas { ctx, sz in
-                let barY: CGFloat = 11, barH: CGFloat = 14
-                let stripRect = CGRect(x: 0, y: barY, width: sz.width, height: barH)
-                let stripPath = Path(roundedRect: stripRect, cornerRadius: 5)
+            ZStack {
+                // Static sculpted 3D frosted-glass cosmic span bar
+                Canvas { ctx, sz in
+                    let stripRect = CGRect(x: 0, y: barY, width: sz.width, height: barH)
+                    let stripPath = Path(roundedRect: stripRect, cornerRadius: 5)
 
-                // Soft 3D elevation shadow beneath frosted glass bar
-                ctx.fill(
-                    Path(roundedRect: stripRect.offsetBy(dx: 0, dy: 1.8), cornerRadius: 5),
-                    with: .color(Color.black.opacity(dark ? 0.42 : 0.14))
-                )
+                    ctx.fill(
+                        Path(roundedRect: stripRect.offsetBy(dx: 0, dy: 1.8), cornerRadius: 5),
+                        with: .color(Color.black.opacity(dark ? 0.42 : 0.14))
+                    )
 
-                var clipped = ctx
-                clipped.clip(to: stripPath)
-                let x0 = xOf(0.0)
-                let xE = xOf(-4.56)
-                GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: stripRect, color: Color(hex: 0x38BDF8).opacity(0.84), vertical: false, isDark: dark)
-                GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: CGRect(x: x0, y: barY, width: sz.width - x0, height: barH), color: Color(hex: 0xF59E0B).opacity(0.84), vertical: false, isDark: dark)
-                GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: CGRect(x: xE, y: barY, width: x0 - xE, height: barH), color: Color(hex: 0xEC4899).opacity(0.90), vertical: false, isDark: dark)
+                    var clipped = ctx
+                    clipped.clip(to: stripPath)
+                    let x0 = xOf(0.0)
+                    let xE = xOf(-4.56)
+                    GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: stripRect, color: Color(hex: 0x38BDF8).opacity(0.84), vertical: false, isDark: dark)
+                    GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: CGRect(x: x0, y: barY, width: sz.width - x0, height: barH), color: Color(hex: 0xF59E0B).opacity(0.84), vertical: false, isDark: dark)
+                    GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: CGRect(x: xE, y: barY, width: x0 - xE, height: barH), color: Color(hex: 0xEC4899).opacity(0.90), vertical: false, isDark: dark)
 
-                GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: stripRect, cornerRadius: 5, vertical: false, isDark: dark)
+                    GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: stripRect, cornerRadius: 5, vertical: false, isDark: dark)
 
-                // 1 Ga ticks
-                for v in stride(from: -13.0, through: 5.0, by: 1.0) {
-                    let tx = xOf(v)
-                    var tp = Path()
-                    tp.move(to: CGPoint(x: tx, y: barY + barH + 0.5))
-                    tp.addLine(to: CGPoint(x: tx, y: barY + barH + (v == 0 ? 5.5 : 3)))
-                    ctx.stroke(tp, with: .color(v == 0 ? ink : mute.opacity(0.65)), lineWidth: v == 0 ? 1.4 : 0.75)
+                    for v in stride(from: -13.0, through: 5.0, by: 1.0) {
+                        let tx = xOf(v)
+                        var tp = Path()
+                        tp.move(to: CGPoint(x: tx, y: barY + barH + 0.5))
+                        tp.addLine(to: CGPoint(x: tx, y: barY + barH + (v == 0 ? 5.5 : 3)))
+                        ctx.stroke(tp, with: .color(v == 0 ? ink : mute.opacity(0.65)), lineWidth: v == 0 ? 1.4 : 0.75)
+                    }
+
+                    let lbls: [(Double, String)] = [(-13.8, "-13.8"), (-10, "-10"), (-4.56, "-4.56"), (0, "0"), (5.0, "+5Ga")]
+                    for (v, t) in lbls {
+                        let tx = xOf(v)
+                        let anchor: UnitPoint = v < -13 ? .leading : (v > 4.5 ? .trailing : .center)
+                        ctx.draw(Text(t).font(.system(size: 8.5, weight: v == 0 ? .bold : .regular).monospacedDigit()).foregroundColor(v == 0 ? ink : mute),
+                                 at: CGPoint(x: tx, y: 4.5), anchor: anchor)
+                    }
                 }
 
-                // Key labels
-                let lbls: [(Double, String)] = [(-13.8, "-13.8"), (-10, "-10"), (-4.56, "-4.56"), (0, "0"), (5.0, "+5Ga")]
-                for (v, t) in lbls {
-                    let tx = xOf(v)
-                    let anchor: UnitPoint = v < -13 ? .leading : (v > 4.5 ? .trailing : .center)
-                    ctx.draw(Text(t).font(.system(size: 8.5, weight: v == 0 ? .bold : .regular).monospacedDigit()).foregroundColor(v == 0 ? ink : mute),
-                             at: CGPoint(x: tx, y: 4.5), anchor: anchor)
-                }
-
-                // Translucent Liquid-Glass Vertical Lens Bar + Sky-Blue Crystal Droplet
-                let px = max(4.5, min(sz.width - 4.5, xOf(ga)))
-                GlassCanvas.drawVerticalGlassPlayhead(
-                    ctx: &ctx,
-                    x: px,
+                // Featherlight 60/120 Hz Translucent Sky-Blue Liquid-Glass Vertical Bar & Crystal Droplet Leaf
+                HorizontalTierPlayheadLeaf(
+                    clock: state.playheadClock,
+                    minGa: CosmicCatalog.minGa,
+                    maxGa: CosmicCatalog.maxGa,
                     y0: barY - 2.5,
                     y1: barY + barH + 3.5,
+                    dropletY: barY + barH * 0.5,
                     thickness: 7.4,
+                    dropletRadius: 5.8,
                     palette: .sky,
                     isDark: dark,
-                    dropletY: barY + barH * 0.5,
-                    dropletRadius: 5.8
+                    alwaysVisible: true
                 )
+                .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .gesture(
@@ -291,6 +293,7 @@ struct CosmicTimelinePanel: View {
 
     private func earthEonsBar(ga: Double, lang: AppLang) -> some View {
         let dark = isDark
+        let yPad: CGFloat = 3
         let eons: [(Double, Double, String, Color, Bool)] = [
             (-4.56, -4.00, lang == .ko ? "명왕" : (lang == .ja ? "冥王" : "Had"), Color(hex: 0xAE027E), false),
             (-4.00, -2.50, lang == .ko ? "시생누대" : (lang == .ja ? "太古代" : "Archean"), Color(hex: 0xF0047F), false),
@@ -299,45 +302,47 @@ struct CosmicTimelinePanel: View {
         ]
         return GeometryReader { g in
             let W = g.size.width
+            let barH = max(12, g.size.height - yPad * 2)
             let xOf: (Double) -> CGFloat = { v in CGFloat((v - (-4.56)) / 4.56) * W }
-            Canvas { ctx, sz in
-                let yPad: CGFloat = 3
-                let barH: CGFloat = sz.height - yPad * 2
-                let stripRect = CGRect(x: 0, y: yPad, width: sz.width, height: barH)
-                let stripPath = Path(roundedRect: stripRect, cornerRadius: 5.5)
+            ZStack {
+                Canvas { ctx, sz in
+                    let stripRect = CGRect(x: 0, y: yPad, width: sz.width, height: barH)
+                    let stripPath = Path(roundedRect: stripRect, cornerRadius: 5.5)
 
-                ctx.fill(
-                    Path(roundedRect: stripRect.offsetBy(dx: 0, dy: 1.8), cornerRadius: 5.5),
-                    with: .color(Color.black.opacity(dark ? 0.42 : 0.14))
-                )
-
-                var clipped = ctx
-                clipped.clip(to: stripPath)
-                for (a, b, lbl, col, isDarkText) in eons {
-                    let x0 = xOf(a), x1 = xOf(b)
-                    let r = CGRect(x: x0, y: yPad, width: x1 - x0, height: barH)
-                    GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: r, color: col, vertical: false, isDark: dark)
-                    if x1 - x0 > 24 {
-                        clipped.draw(Text(lbl).font(.system(size: 9.5, weight: .bold)).foregroundColor(isDarkText ? Color(hex: 0x111418) : .white),
-                                     at: CGPoint(x: (x0 + x1) * 0.5, y: yPad + barH * 0.5), anchor: .center)
-                    }
-                }
-                GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: stripRect, cornerRadius: 5.5, vertical: false, isDark: dark)
-
-                if ga >= -4.56 && ga <= 0.0 {
-                    let px = max(4.5, min(sz.width - 4.5, xOf(ga)))
-                    GlassCanvas.drawVerticalGlassPlayhead(
-                        ctx: &ctx,
-                        x: px,
-                        y0: yPad - 2.5,
-                        y1: yPad + barH + 2.5,
-                        thickness: 7.2,
-                        palette: .pink,
-                        isDark: dark,
-                        dropletY: yPad + barH * 0.5,
-                        dropletRadius: 5.6
+                    ctx.fill(
+                        Path(roundedRect: stripRect.offsetBy(dx: 0, dy: 1.8), cornerRadius: 5.5),
+                        with: .color(Color.black.opacity(dark ? 0.42 : 0.14))
                     )
+
+                    var clipped = ctx
+                    clipped.clip(to: stripPath)
+                    for (a, b, lbl, col, isDarkText) in eons {
+                        let x0 = xOf(a), x1 = xOf(b)
+                        let r = CGRect(x: x0, y: yPad, width: x1 - x0, height: barH)
+                        GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: r, color: col, vertical: false, isDark: dark)
+                        if x1 - x0 > 24 {
+                            clipped.draw(Text(lbl).font(.system(size: 9.5, weight: .bold)).foregroundColor(isDarkText ? Color(hex: 0x111418) : .white),
+                                         at: CGPoint(x: (x0 + x1) * 0.5, y: yPad + barH * 0.5), anchor: .center)
+                        }
+                    }
+                    GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: stripRect, cornerRadius: 5.5, vertical: false, isDark: dark)
                 }
+
+                // Featherlight 60/120 Hz Rose-Pink Liquid-Glass Vertical Playhead Leaf
+                HorizontalTierPlayheadLeaf(
+                    clock: state.playheadClock,
+                    minGa: -4.56,
+                    maxGa: 0.0,
+                    y0: yPad - 2.5,
+                    y1: yPad + barH + 2.5,
+                    dropletY: yPad + barH * 0.5,
+                    thickness: 7.2,
+                    dropletRadius: 5.6,
+                    palette: .pink,
+                    isDark: dark,
+                    alwaysVisible: false
+                )
+                .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .gesture(
@@ -353,105 +358,98 @@ struct CosmicTimelinePanel: View {
     private func proterozoicAndBIFView(ga: Double, mute: Color, lang: AppLang, l10n: L10n) -> some View {
         let dark = isDark
         let minP = -2.50, maxP = -0.5388, spanP = maxP - minP
+        let barY: CGFloat = 2
+        let barH: CGFloat = 18
         return GeometryReader { g in
             let W = g.size.width
             let xOf: (Double) -> CGFloat = { v in CGFloat((v - minP) / spanP) * W }
-            Canvas { ctx, sz in
-                let barY: CGFloat = 2
-                let barH: CGFloat = 18
-                let stripRect = CGRect(x: 0, y: barY, width: sz.width, height: barH)
-                let stripPath = Path(roundedRect: stripRect, cornerRadius: 5)
+            ZStack {
+                Canvas { ctx, sz in
+                    let stripRect = CGRect(x: 0, y: barY, width: sz.width, height: barH)
+                    let stripPath = Path(roundedRect: stripRect, cornerRadius: 5)
 
-                ctx.fill(
-                    Path(roundedRect: stripRect.offsetBy(dx: 0, dy: 1.6), cornerRadius: 5),
-                    with: .color(Color.black.opacity(dark ? 0.40 : 0.13))
-                )
-
-                // 10 Proterozoic periods in 3D frosted glass
-                var clipped = ctx
-                clipped.clip(to: stripPath)
-                for p in CosmicCatalog.proterozoicPeriods {
-                    let x0 = xOf(p.startGa), x1 = xOf(p.endGa)
-                    let r = CGRect(x: x0, y: barY, width: x1 - x0, height: barH)
-                    GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: r, color: Color(hex: p.hex), vertical: false, isDark: dark)
-                    if x1 - x0 > 18 {
-                        clipped.draw(Text(p.short(lang)).font(.system(size: 8.5, weight: .semibold)).foregroundColor(p.darkText ? Color(hex: 0x111418) : .white),
-                                     at: CGPoint(x: (x0 + x1) * 0.5, y: barY + barH * 0.5), anchor: .center)
-                    }
-                }
-                GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: stripRect, cornerRadius: 5, vertical: false, isDark: dark)
-
-                // BIF (Banded Iron Formation) Bimodal Distribution Curve directly below (-2.5 peak, -1.8 secondary peak)!
-                let curveTop: CGFloat = barY + barH + 5
-                let curveBot: CGFloat = sz.height - 10
-                let curveH = max(14, curveBot - curveTop)
-
-                var area = Path()
-                var stroke = Path()
-                let steps = 80
-                for s in 0...steps {
-                    let f = Double(s) / Double(steps)
-                    let curGa = minP + f * spanP
-                    let val = CosmicCatalog.bifIntensity(at: curGa)
-                    let px = CGFloat(f) * W
-                    let py = curveBot - CGFloat(val) * curveH
-                    if s == 0 {
-                        area.move(to: CGPoint(x: px, y: curveBot))
-                        area.addLine(to: CGPoint(x: px, y: py))
-                        stroke.move(to: CGPoint(x: px, y: py))
-                    } else {
-                        area.addLine(to: CGPoint(x: px, y: py))
-                        stroke.addLine(to: CGPoint(x: px, y: py))
-                    }
-                }
-                area.addLine(to: CGPoint(x: W, y: curveBot))
-                area.closeSubpath()
-
-                ctx.fill(
-                    area,
-                    with: .linearGradient(
-                        Gradient(colors: [
-                            Color(hex: 0xF472B6).opacity(dark ? 0.34 : 0.22),
-                            Color(hex: 0xEF4444).opacity(dark ? 0.08 : 0.05)
-                        ]),
-                        startPoint: CGPoint(x: W * 0.5, y: curveTop),
-                        endPoint: CGPoint(x: W * 0.5, y: curveBot)
+                    ctx.fill(
+                        Path(roundedRect: stripRect.offsetBy(dx: 0, dy: 1.6), cornerRadius: 5),
+                        with: .color(Color.black.opacity(dark ? 0.40 : 0.13))
                     )
-                )
-                ctx.stroke(stroke, with: .color(Color(hex: 0xF43F5E).opacity(0.85)), lineWidth: 1.4)
 
-                // Axis baseline + BIF labels
-                var base = Path()
-                base.move(to: CGPoint(x: 0, y: curveBot)); base.addLine(to: CGPoint(x: W, y: curveBot))
-                ctx.stroke(base, with: .color(mute.opacity(0.4)), lineWidth: 0.8)
+                    var clipped = ctx
+                    clipped.clip(to: stripPath)
+                    for p in CosmicCatalog.proterozoicPeriods {
+                        let x0 = xOf(p.startGa), x1 = xOf(p.endGa)
+                        let r = CGRect(x: x0, y: barY, width: x1 - x0, height: barH)
+                        GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: r, color: Color(hex: p.hex), vertical: false, isDark: dark)
+                        if x1 - x0 > 18 {
+                            clipped.draw(Text(p.short(lang)).font(.system(size: 8.5, weight: .semibold)).foregroundColor(p.darkText ? Color(hex: 0x111418) : .white),
+                                         at: CGPoint(x: (x0 + x1) * 0.5, y: barY + barH * 0.5), anchor: .center)
+                        }
+                    }
+                    GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: stripRect, cornerRadius: 5, vertical: false, isDark: dark)
 
-                ctx.draw(Text("BIF").font(.system(size: 8.5, weight: .bold)).foregroundColor(Color(hex: 0xF43F5E)),
-                         at: CGPoint(x: xOf(-2.45) + 12, y: curveTop + 4), anchor: .leading)
-                ctx.draw(Text("-2.5 Ga").font(.system(size: 8).monospacedDigit()).foregroundColor(mute),
-                         at: CGPoint(x: 2, y: sz.height - 4), anchor: .leading)
-                ctx.draw(Text("-1.8").font(.system(size: 8).monospacedDigit()).foregroundColor(mute),
-                         at: CGPoint(x: xOf(-1.80), y: sz.height - 4), anchor: .center)
-                ctx.draw(Text("-1.0").font(.system(size: 8).monospacedDigit()).foregroundColor(mute),
-                         at: CGPoint(x: xOf(-1.00), y: sz.height - 4), anchor: .center)
-                ctx.draw(Text("-0.54").font(.system(size: 8).monospacedDigit()).foregroundColor(mute),
-                         at: CGPoint(x: W - 2, y: sz.height - 4), anchor: .trailing)
+                    let curveTop: CGFloat = barY + barH + 5
+                    let curveBot: CGFloat = sz.height - 10
+                    let curveH = max(14, curveBot - curveTop)
 
-                if ga >= minP && ga <= maxP {
-                    let px = max(4.5, min(sz.width - 4.5, xOf(ga)))
-                    let by = curveBot - CGFloat(CosmicCatalog.bifIntensity(at: ga)) * curveH
-                    let protPal: GlassPalette = ((ga >= -2.45 && ga <= -2.10) || (ga >= -0.74 && ga <= -0.62)) ? .sky : .pink
-                    GlassCanvas.drawVerticalGlassPlayhead(
-                        ctx: &ctx,
-                        x: px,
-                        y0: barY - 1.5,
-                        y1: curveBot + 1.0,
-                        thickness: 6.4,
-                        palette: protPal,
-                        isDark: dark,
-                        dropletY: by,
-                        dropletRadius: 5.2
+                    var area = Path()
+                    var stroke = Path()
+                    let steps = 80
+                    for s in 0...steps {
+                        let f = Double(s) / Double(steps)
+                        let curGa = minP + f * spanP
+                        let val = CosmicCatalog.bifIntensity(at: curGa)
+                        let px = CGFloat(f) * W
+                        let py = curveBot - CGFloat(val) * curveH
+                        if s == 0 {
+                            area.move(to: CGPoint(x: px, y: curveBot))
+                            area.addLine(to: CGPoint(x: px, y: py))
+                            stroke.move(to: CGPoint(x: px, y: py))
+                        } else {
+                            area.addLine(to: CGPoint(x: px, y: py))
+                            stroke.addLine(to: CGPoint(x: px, y: py))
+                        }
+                    }
+                    area.addLine(to: CGPoint(x: W, y: curveBot))
+                    area.closeSubpath()
+
+                    ctx.fill(
+                        area,
+                        with: .linearGradient(
+                            Gradient(colors: [
+                                Color(hex: 0xF472B6).opacity(dark ? 0.34 : 0.22),
+                                Color(hex: 0xEF4444).opacity(dark ? 0.08 : 0.05)
+                            ]),
+                            startPoint: CGPoint(x: W * 0.5, y: curveTop),
+                            endPoint: CGPoint(x: W * 0.5, y: curveBot)
+                        )
                     )
+                    ctx.stroke(stroke, with: .color(Color(hex: 0xF43F5E).opacity(0.85)), lineWidth: 1.4)
+
+                    var base = Path()
+                    base.move(to: CGPoint(x: 0, y: curveBot)); base.addLine(to: CGPoint(x: W, y: curveBot))
+                    ctx.stroke(base, with: .color(mute.opacity(0.4)), lineWidth: 0.8)
+
+                    ctx.draw(Text("BIF").font(.system(size: 8.5, weight: .bold)).foregroundColor(Color(hex: 0xF43F5E)),
+                             at: CGPoint(x: xOf(-2.45) + 12, y: curveTop + 4), anchor: .leading)
+                    ctx.draw(Text("-2.5 Ga").font(.system(size: 8).monospacedDigit()).foregroundColor(mute),
+                             at: CGPoint(x: 2, y: sz.height - 4), anchor: .leading)
+                    ctx.draw(Text("-1.8").font(.system(size: 8).monospacedDigit()).foregroundColor(mute),
+                             at: CGPoint(x: xOf(-1.80), y: sz.height - 4), anchor: .center)
+                    ctx.draw(Text("-1.0").font(.system(size: 8).monospacedDigit()).foregroundColor(mute),
+                             at: CGPoint(x: xOf(-1.00), y: sz.height - 4), anchor: .center)
+                    ctx.draw(Text("-0.54").font(.system(size: 8).monospacedDigit()).foregroundColor(mute),
+                             at: CGPoint(x: W - 2, y: sz.height - 4), anchor: .trailing)
                 }
+
+                // Featherlight 60/120 Hz Proterozoic + BIF Curve Riding Crystal Droplet Leaf
+                ProterozoicBIFPlayheadLeaf(
+                    clock: state.playheadClock,
+                    minGa: minP,
+                    maxGa: maxP,
+                    barY: barY,
+                    barH: barH,
+                    isDark: dark
+                )
+                .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .gesture(
@@ -468,139 +466,136 @@ struct CosmicTimelinePanel: View {
         let dark = isDark
         let inQuat = (ga >= -0.00258 && ga <= 0.0)
         return VStack(spacing: 2) {
-            // Row A: Phanerozoic 540 Ma -> 0 (Sky-Blue Liquid-Glass Playhead)
+            // Row A: Phanerozoic 540 Ma -> 0 (Sky-Blue 60/120 Hz Liquid-Glass Playhead)
             horizontalSpanBar(spans: CosmicCatalog.phanerozoicPeriods, minGa: -0.5388, maxGa: 0.0, ga: ga, lang: lang, highlight320: true, palette: .sky)
 
             // Funnel into Row B: Cenozoic 66 Ma -> 0
             zoomFunnel(srcStart: (-0.066 - (-0.5388)) / 0.5388, srcEnd: 1.0, palette: .pink)
 
-            // Row B: Cenozoic 66 Ma -> 0 (Rose-Pink Liquid-Glass Playhead)
+            // Row B: Cenozoic 66 Ma -> 0 (Rose-Pink 60/120 Hz Liquid-Glass Playhead)
             horizontalSpanBar(spans: CosmicCatalog.cenozoicEpochs, minGa: -0.066, maxGa: 0.0, ga: ga, lang: lang, highlight320: false, palette: .pink)
 
             // Funnel into Row C: Quaternary 2.58 Ma -> 0
             zoomFunnel(srcStart: (-0.00258 - (-0.066)) / 0.066, srcEnd: 1.0, palette: .sky)
 
-            // Row C: Quaternary (Pleistocene & Holocene) in Sculpted 3D Frosted Glass + Active Glass Droplet!
+            // Row C: Quaternary (Pleistocene & Holocene) + 60/120 Hz Gliding Glass Droplet!
             ZStack {
                 HStack(spacing: 3) {
                     Button {
                         state.selectCosmicTime(-0.0012, pausePlayback: true)
                     } label: {
-                        HStack(spacing: 4) {
-                            Text(l10n.pick("플라이스토세 (258만~1.2만 년 전)", "Pleistocene (2.58 Ma–11.7 ka)", "更新世（258万〜1.2万年前）"))
-                                .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(Color(hex: 0x111418))
-                                .lineLimit(1)
-                            if inQuat && ga < -0.00012 {
-                                GlassDropletView(palette: .sky, diameter: 11, isDark: dark)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 19)
-                        .background(
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0xFFF2AE))
-                                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(
-                                    LinearGradient(colors: [Color.white.opacity(0.48), Color.clear, Color.black.opacity(0.10)], startPoint: .top, endPoint: .bottom)
-                                )
-                            }
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(
-                                    (inQuat && ga < -0.00012) ? Color(hex: 0x38BDF8).opacity(0.95) : Color.white.opacity(0.75),
-                                    lineWidth: (inQuat && ga < -0.00012) ? 1.4 : 0.9
-                                )
-                        )
-                        .shadow(color: Color.black.opacity(dark ? 0.35 : 0.10), radius: 3, y: 1.2)
+                        Text(l10n.pick("플라이스토세 (258만~1.2만 년 전)", "Pleistocene (2.58 Ma–11.7 ka)", "更新世（258万〜1.2万年前）"))
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(Color(hex: 0x111418))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 19)
+                            .background(
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0xFFF2AE))
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(
+                                        LinearGradient(colors: [Color.white.opacity(0.48), Color.clear, Color.black.opacity(0.10)], startPoint: .top, endPoint: .bottom)
+                                    )
+                                }
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .strokeBorder(
+                                        (inQuat && ga < -0.00012) ? Color(hex: 0x38BDF8).opacity(0.95) : Color.white.opacity(0.75),
+                                        lineWidth: (inQuat && ga < -0.00012) ? 1.4 : 0.9
+                                    )
+                            )
+                            .shadow(color: Color.black.opacity(dark ? 0.35 : 0.10), radius: 3, y: 1.2)
                     }
                     .buttonStyle(.plain)
 
                     Button {
                         state.selectCosmicTime(0.0, pausePlayback: true)
                     } label: {
-                        HStack(spacing: 4) {
-                            Text(l10n.pick("홀로세 (현재)", "Holocene", "完新世"))
-                                .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(Color(hex: 0x111418))
-                            if abs(ga) < 0.0005 {
-                                GlassDropletView(palette: .pink, diameter: 11, isDark: dark)
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(height: 19)
-                        .background(
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0xF9F97F))
-                                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(
-                                    LinearGradient(colors: [Color.white.opacity(0.52), Color.clear, Color.black.opacity(0.10)], startPoint: .top, endPoint: .bottom)
-                                )
-                            }
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(abs(ga) < 0.0005 ? Color(hex: 0xF472B6).opacity(0.95) : Color.white.opacity(0.75),
-                                              lineWidth: abs(ga) < 0.0005 ? 1.4 : 0.9)
-                        )
-                        .shadow(color: abs(ga) < 0.0005 ? Color(hex: 0xEC4899).opacity(0.32) : Color.black.opacity(dark ? 0.35 : 0.10), radius: 4, y: 1.2)
+                        Text(l10n.pick("홀로세 (현재)", "Holocene", "完新世"))
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(Color(hex: 0x111418))
+                            .padding(.horizontal, 10)
+                            .frame(height: 19)
+                            .background(
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0xF9F97F))
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(
+                                        LinearGradient(colors: [Color.white.opacity(0.52), Color.clear, Color.black.opacity(0.10)], startPoint: .top, endPoint: .bottom)
+                                    )
+                                }
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .strokeBorder(abs(ga) < 0.0005 ? Color(hex: 0xF472B6).opacity(0.95) : Color.white.opacity(0.75),
+                                                  lineWidth: abs(ga) < 0.0005 ? 1.4 : 0.9)
+                            )
+                            .shadow(color: abs(ga) < 0.0005 ? Color(hex: 0xEC4899).opacity(0.32) : Color.black.opacity(dark ? 0.35 : 0.10), radius: 4, y: 1.2)
                     }
                     .buttonStyle(.plain)
                 }
+
+                // 60/120 Hz Gliding Liquid-Glass Droplet across Quaternary (2.58 Ma -> 0)
+                QuaternaryPlayheadLeaf(clock: state.playheadClock, isDark: dark)
+                    .allowsHitTesting(false)
             }
+            .frame(height: 23)
         }
     }
 
     private func horizontalSpanBar(spans: [SubPeriodSpan], minGa: Double, maxGa: Double, ga: Double, lang: AppLang, highlight320: Bool, palette: GlassPalette) -> some View {
         let dark = isDark
         let total = maxGa - minGa
+        let yPad: CGFloat = 3
         return GeometryReader { g in
             let W = g.size.width
+            let barH = max(12, g.size.height - yPad * 2)
             let xOf: (Double) -> CGFloat = { v in CGFloat((v - minGa) / total) * W }
-            Canvas { ctx, sz in
-                let yPad: CGFloat = 3
-                let barH: CGFloat = sz.height - yPad * 2
-                let stripRect = CGRect(x: 0, y: yPad, width: sz.width, height: barH)
-                let stripPath = Path(roundedRect: stripRect, cornerRadius: 5.5)
+            ZStack {
+                Canvas { ctx, sz in
+                    let stripRect = CGRect(x: 0, y: yPad, width: sz.width, height: barH)
+                    let stripPath = Path(roundedRect: stripRect, cornerRadius: 5.5)
 
-                ctx.fill(
-                    Path(roundedRect: stripRect.offsetBy(dx: 0, dy: 1.8), cornerRadius: 5.5),
-                    with: .color(Color.black.opacity(dark ? 0.42 : 0.14))
-                )
+                    ctx.fill(
+                        Path(roundedRect: stripRect.offsetBy(dx: 0, dy: 1.8), cornerRadius: 5.5),
+                        with: .color(Color.black.opacity(dark ? 0.42 : 0.14))
+                    )
 
-                var clipped = ctx
-                clipped.clip(to: stripPath)
-                for s in spans {
-                    let x0 = xOf(s.startGa), x1 = xOf(s.endGa)
-                    let r = CGRect(x: x0, y: yPad, width: max(1.5, x1 - x0), height: barH)
-                    GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: r, color: Color(hex: s.hex), vertical: false, isDark: dark)
-                    if x1 - x0 > 13 {
-                        clipped.draw(Text(s.short(lang)).font(.system(size: 9, weight: .bold)).foregroundColor(s.darkText ? Color(hex: 0x111418) : .white),
-                                     at: CGPoint(x: (x0 + x1) * 0.5, y: yPad + barH * 0.5), anchor: .center)
+                    var clipped = ctx
+                    clipped.clip(to: stripPath)
+                    for s in spans {
+                        let x0 = xOf(s.startGa), x1 = xOf(s.endGa)
+                        let r = CGRect(x: x0, y: yPad, width: max(1.5, x1 - x0), height: barH)
+                        GlassCanvas.drawFrostedEraBand(ctx: &clipped, rect: r, color: Color(hex: s.hex), vertical: false, isDark: dark)
+                        if x1 - x0 > 13 {
+                            clipped.draw(Text(s.short(lang)).font(.system(size: 9, weight: .bold)).foregroundColor(s.darkText ? Color(hex: 0x111418) : .white),
+                                         at: CGPoint(x: (x0 + x1) * 0.5, y: yPad + barH * 0.5), anchor: .center)
+                        }
+                    }
+                    GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: stripRect, cornerRadius: 5.5, vertical: false, isDark: dark)
+
+                    if highlight320 {
+                        let x320 = xOf(-0.320)
+                        let r = CGRect(x: x320, y: yPad + 0.6, width: W - x320 - 0.6, height: barH - 1.2)
+                        ctx.stroke(Path(roundedRect: r, cornerRadius: 4.5), with: .color(palette.core.opacity(0.92)), lineWidth: 1.5)
                     }
                 }
-                GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: stripRect, cornerRadius: 5.5, vertical: false, isDark: dark)
 
-                // Highlight verified 0..320 Ma drift span with crisp glowing sky/pink rim
-                if highlight320 {
-                    let x320 = xOf(-0.320)
-                    let r = CGRect(x: x320, y: yPad + 0.6, width: W - x320 - 0.6, height: barH - 1.2)
-                    ctx.stroke(Path(roundedRect: r, cornerRadius: 4.5), with: .color(palette.core.opacity(0.92)), lineWidth: 1.5)
-                }
-
-                if ga >= minGa && ga <= maxGa {
-                    let px = max(4.5, min(sz.width - 4.5, xOf(ga)))
-                    GlassCanvas.drawVerticalGlassPlayhead(
-                        ctx: &ctx,
-                        x: px,
-                        y0: yPad - 2.5,
-                        y1: yPad + barH + 2.5,
-                        thickness: 7.2,
-                        palette: palette,
-                        isDark: dark,
-                        dropletY: yPad + barH * 0.5,
-                        dropletRadius: 5.6
-                    )
-                }
+                // Featherlight 60/120 Hz Translucent Liquid-Glass Vertical Playhead Leaf
+                HorizontalTierPlayheadLeaf(
+                    clock: state.playheadClock,
+                    minGa: minGa,
+                    maxGa: maxGa,
+                    y0: yPad - 2.5,
+                    y1: yPad + barH + 2.5,
+                    dropletY: yPad + barH * 0.5,
+                    thickness: 7.2,
+                    dropletRadius: 5.6,
+                    palette: palette,
+                    isDark: dark,
+                    alwaysVisible: false
+                )
+                .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .gesture(
@@ -757,5 +752,111 @@ struct CosmicPanoramaSheet: View {
             }
         }
         .frame(width: 1060, height: 640)
+    }
+}
+
+// MARK: - Isolated 60/120 Hz Featherlight Liquid-Glass Playhead Leaf Views (Right Chronology)
+
+/// Observes ONLY `PlayheadClockModel` so right-column vertical Liquid-Glass bars & crystal droplets
+/// glide seamlessly at locked native 60/120 Hz without redrawing the underlying 3D frosted era strips!
+private struct HorizontalTierPlayheadLeaf: View {
+    @ObservedObject var clock: PlayheadClockModel
+    let minGa: Double
+    let maxGa: Double
+    let y0: CGFloat
+    let y1: CGFloat
+    let dropletY: CGFloat
+    let thickness: CGFloat
+    let dropletRadius: CGFloat
+    let palette: GlassPalette
+    let isDark: Bool
+    let alwaysVisible: Bool
+
+    var body: some View {
+        let ga = clock.cosmicTimeGa
+        let visible = alwaysVisible || (ga >= minGa && ga <= maxGa)
+        Canvas { ctx, sz in
+            guard visible else { return }
+            let span = max(1e-9, maxGa - minGa)
+            let frac = max(0.0, min(1.0, (ga - minGa) / span))
+            let px = max(4.5, min(sz.width - 4.5, CGFloat(frac) * sz.width))
+            GlassCanvas.drawVerticalGlassPlayhead(
+                ctx: &ctx,
+                x: px,
+                y0: y0,
+                y1: y1,
+                thickness: thickness,
+                palette: palette,
+                isDark: isDark,
+                dropletY: dropletY,
+                dropletRadius: dropletRadius
+            )
+        }
+    }
+}
+
+/// 60/120 Hz leaf playhead for Proterozoic + BIF curve (droplet rides smoothly along the BIF peaks!).
+private struct ProterozoicBIFPlayheadLeaf: View {
+    @ObservedObject var clock: PlayheadClockModel
+    let minGa: Double
+    let maxGa: Double
+    let barY: CGFloat
+    let barH: CGFloat
+    let isDark: Bool
+
+    var body: some View {
+        let ga = clock.cosmicTimeGa
+        let visible = (ga >= minGa && ga <= maxGa)
+        Canvas { ctx, sz in
+            guard visible else { return }
+            let span = max(1e-9, maxGa - minGa)
+            let frac = max(0.0, min(1.0, (ga - minGa) / span))
+            let px = max(4.5, min(sz.width - 4.5, CGFloat(frac) * sz.width))
+            let curveTop: CGFloat = barY + barH + 5
+            let curveBot: CGFloat = sz.height - 10
+            let curveH = max(14, curveBot - curveTop)
+            let by = curveBot - CGFloat(CosmicCatalog.bifIntensity(at: ga)) * curveH
+            let protPal: GlassPalette = ((ga >= -2.45 && ga <= -2.10) || (ga >= -0.74 && ga <= -0.62)) ? .sky : .pink
+            GlassCanvas.drawVerticalGlassPlayhead(
+                ctx: &ctx,
+                x: px,
+                y0: barY - 1.5,
+                y1: curveBot + 1.0,
+                thickness: 6.4,
+                palette: protPal,
+                isDark: isDark,
+                dropletY: by,
+                dropletRadius: 5.2
+            )
+        }
+    }
+}
+
+/// 60/120 Hz leaf playhead gliding a Sky-Blue (Pleistocene) / Rose-Pink (Holocene) glass droplet across Quaternary Row C!
+private struct QuaternaryPlayheadLeaf: View {
+    @ObservedObject var clock: PlayheadClockModel
+    let isDark: Bool
+
+    var body: some View {
+        let ga = clock.cosmicTimeGa
+        let visible = (ga >= -0.00258 && ga <= 0.0002)
+        Canvas { ctx, sz in
+            guard visible else { return }
+            let clamped = max(-0.00258, min(0.0, ga))
+            let frac = (clamped - (-0.00258)) / 0.00258
+            let px = max(6.0, min(sz.width - 6.0, CGFloat(frac) * sz.width))
+            let pal: GlassPalette = (clamped < -0.00012) ? .sky : .pink
+            GlassCanvas.drawVerticalGlassPlayhead(
+                ctx: &ctx,
+                x: px,
+                y0: 1.0,
+                y1: sz.height - 1.0,
+                thickness: 6.4,
+                palette: pal,
+                isDark: isDark,
+                dropletY: sz.height * 0.5,
+                dropletRadius: 5.4
+            )
+        }
     }
 }

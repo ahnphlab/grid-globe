@@ -25,61 +25,8 @@ struct TimeColumnView: View {
         activePalette.deep(isDark: isDark)
     }
 
-    /// Piecewise-linear Accordion mapping:
-    /// Maps cosmic time ga ∈ [-13.8, +5.0] to normalized vertical position u ∈ [0 (top = +5Ga), 1 (bottom = -13.8Ga)]
-    /// The focused era smoothly takes ~66% of total vertical space, while older & younger eras fold cleanly into pleated margins.
-    private func accordionBounds(for focus: AccordionFocus) -> (hiGa: Double, loGa: Double, uTop: CGFloat, uBot: CGFloat) {
-        switch focus {
-        case .cosmic:      return (5.0, -13.8, 0.0, 1.0)
-        case .earth:       return (0.0, -4.56, 0.12, 0.84)
-        case .proterozoic: return (-0.5388, -2.50, 0.16, 0.84)
-        case .phanerozoic: return (0.0, -0.5388, 0.10, 0.82)
-        case .cenozoic:    return (0.0, -0.066, 0.10, 0.82)
-        }
-    }
-
-    private func yLinear(_ ga: Double, top: CGFloat, height: CGFloat) -> CGFloat {
-        // +5.0 Ga at top (0.0), -13.8 Ga at bottom (1.0)
-        let frac = (CosmicCatalog.maxGa - ga) / CosmicCatalog.spanGa
-        return top + CGFloat(max(0.0, min(1.0, frac))) * height
-    }
-
-    private func yAccordion(_ ga: Double, focus: AccordionFocus, top: CGFloat, height: CGFloat) -> CGFloat {
-        let b = accordionBounds(for: focus)
-        if focus == .cosmic { return yLinear(ga, top: top, height: height) }
-        let u: CGFloat
-        if ga >= b.hiGa {
-            let span = max(1e-6, CosmicCatalog.maxGa - b.hiGa)
-            let f = CGFloat((CosmicCatalog.maxGa - ga) / span)
-            u = f * b.uTop
-        } else if ga >= b.loGa {
-            let span = max(1e-6, b.hiGa - b.loGa)
-            let f = CGFloat((b.hiGa - ga) / span)
-            u = b.uTop + f * (b.uBot - b.uTop)
-        } else {
-            let span = max(1e-6, b.loGa - CosmicCatalog.minGa)
-            let f = CGFloat((b.loGa - ga) / span)
-            u = b.uBot + f * (1.0 - b.uBot)
-        }
-        return top + max(0, min(1, u)) * height
-    }
-
-    private func gaFromAccordionY(_ y: CGFloat, focus: AccordionFocus, top: CGFloat, height: CGFloat) -> Double {
-        let u = max(0, min(1, (y - top) / max(1, height)))
-        if focus == .cosmic {
-            return CosmicCatalog.maxGa - Double(u) * CosmicCatalog.spanGa
-        }
-        let b = accordionBounds(for: focus)
-        if u <= b.uTop {
-            let f = Double(u / max(0.0001, b.uTop))
-            return CosmicCatalog.maxGa - f * (CosmicCatalog.maxGa - b.hiGa)
-        } else if u <= b.uBot {
-            let f = Double((u - b.uTop) / max(0.0001, b.uBot - b.uTop))
-            return b.hiGa - f * (b.hiGa - b.loGa)
-        } else {
-            let f = Double((u - b.uBot) / max(0.0001, 1.0 - b.uBot))
-            return b.loGa - f * (b.loGa - CosmicCatalog.minGa)
-        }
+    private func accordionBounds(for focus: AccordionFocus) -> AccordionBounds {
+        AccordionBounds.target(for: focus)
     }
 
     var body: some View {
@@ -88,8 +35,6 @@ struct TimeColumnView: View {
         let focus = state.accordionFocus
         let dark = isDark
         let pal = activePalette
-        let inkColor: Color = dark ? Color(hex: 0xE9EDF2) : Color(hex: 0x111418)
-        let muteColor: Color = dark ? Color(hex: 0x9AA4B1) : Color(hex: 0x5D6672)
 
         VStack(spacing: 6) {
             // Header with scale ratio indicator
@@ -115,7 +60,7 @@ struct TimeColumnView: View {
             .padding(.horizontal, 6)
             .padding(.top, 2)
 
-            // Main True-Linear Spine + Optical Funnel + Accordion Rail Canvas
+            // Main True-Linear Spine + Optical Funnel + Accordion Rail + Isolated 60/120 Hz Glass Playhead Leaf
             GeometryReader { geo in
                 let W = geo.size.width
                 let H = geo.size.height
@@ -129,252 +74,38 @@ struct TimeColumnView: View {
                 let barW: CGFloat = max(56, W - barX - 18)
 
                 ZStack(alignment: .topLeading) {
-                    Canvas { ctx, _ in
-                        // ---------------------------------------------------------
-                        // 1. TRUE LINEAR PROPORTION GHOST SPINE (-13.8 .. +5.0 Ga)
-                        //    Sculpted 3D Opaque Frosted Glass Column
-                        // ---------------------------------------------------------
-                        let gRect = CGRect(x: ghostX, y: topPad, width: ghostW, height: avail)
-                        let gPath = Path(roundedRect: gRect, cornerRadius: 5.5)
+                    // Layer 1: Sculpted 3D Opaque Frosted Glass Chronology Tracks
+                    // (0 Hz when settled; glides seamlessly at 60/120 Hz only while accordion unfolds!)
+                    LeftAccordionTracksView(
+                        morph: state.accordionMorph,
+                        focus: focus,
+                        lang: lang,
+                        l10n: l10n,
+                        pal: pal,
+                        accentColor: accentColor,
+                        isDark: dark,
+                        topPad: topPad,
+                        avail: avail,
+                        ghostX: ghostX,
+                        ghostW: ghostW,
+                        barX: barX,
+                        barW: barW
+                    )
 
-                        // Soft 3D elevation shadow behind true linear spine
-                        ctx.fill(
-                            Path(roundedRect: gRect.offsetBy(dx: 0.8, dy: 2.0), cornerRadius: 5.5),
-                            with: .color(Color.black.opacity(dark ? 0.42 : 0.14))
-                        )
-
-                        let yLin0 = yLinear(0.0, top: topPad, height: avail)
-                        let yLinEarth = yLinear(-4.56, top: topPad, height: avail)
-                        let yLinPhan = yLinear(-0.5388, top: topPad, height: avail)
-                        let yLinProt = yLinear(-2.50, top: topPad, height: avail)
-                        let yLinArch = yLinear(-4.00, top: topPad, height: avail)
-
-                        var gClip = ctx
-                        gClip.clip(to: gPath)
-                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: gRect, color: Color(hex: 0x38BDF8).opacity(0.68), vertical: true, isDark: dark)
-                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: topPad, width: ghostW, height: yLin0 - topPad), color: Color(hex: 0xF59E0B).opacity(0.75), vertical: true, isDark: dark)
-                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLin0, width: ghostW, height: max(2, yLinPhan - yLin0)), color: Color(hex: 0x7FC64E), vertical: true, isDark: dark)
-                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLinPhan, width: ghostW, height: yLinProt - yLinPhan), color: Color(hex: 0xF73563), vertical: true, isDark: dark)
-                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLinProt, width: ghostW, height: yLinArch - yLinProt), color: Color(hex: 0xF0047F), vertical: true, isDark: dark)
-                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLinArch, width: ghostW, height: yLinEarth - yLinArch), color: Color(hex: 0xAE027E), vertical: true, isDark: dark)
-
-                        // 1-Billion-year ticks on the true linear spine
-                        for ga in stride(from: -13.0, through: 5.0, by: 1.0) {
-                            let ty = yLinear(ga, top: topPad, height: avail)
-                            var tp = Path()
-                            tp.move(to: CGPoint(x: ghostX, y: ty))
-                            tp.addLine(to: CGPoint(x: ghostX + (ga == 0 ? ghostW : 4), y: ty))
-                            gClip.stroke(tp, with: .color(ga == 0 ? inkColor : Color.white.opacity(0.55)), lineWidth: ga == 0 ? 1.5 : 0.7)
-                        }
-                        GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: gRect, cornerRadius: 5.5, vertical: true, isDark: dark)
-
-                        // ---------------------------------------------------------
-                        // 2. OPTICAL ZOOM FUNNEL RIBBON (Frosted Glass Prism Beam)
-                        // ---------------------------------------------------------
-                        let b = accordionBounds(for: focus)
-                        let srcTop = yLinear(b.hiGa, top: topPad, height: avail)
-                        let srcBot = max(srcTop + 2.5, yLinear(b.loGa, top: topPad, height: avail))
-                        let dstTop = yAccordion(b.hiGa, focus: focus, top: topPad, height: avail)
-                        let dstBot = yAccordion(b.loGa, focus: focus, top: topPad, height: avail)
-
-                        if focus != .cosmic {
-                            // Translucent glass focus lens bracket on true linear spine
-                            let srcBox = CGRect(x: ghostX - 1.5, y: srcTop - 0.5, width: ghostW + 3, height: max(3, srcBot - srcTop + 1))
-                            ctx.stroke(Path(roundedRect: srcBox, cornerRadius: 2.5), with: .color(pal.core.opacity(0.90)), lineWidth: 1.4)
-
-                            var funnel = Path()
-                            funnel.move(to: CGPoint(x: ghostX + ghostW + 1, y: srcTop))
-                            funnel.addLine(to: CGPoint(x: barX - 2, y: dstTop))
-                            funnel.addLine(to: CGPoint(x: barX - 2, y: dstBot))
-                            funnel.addLine(to: CGPoint(x: ghostX + ghostW + 1, y: srcBot))
-                            funnel.closeSubpath()
-                            ctx.fill(
-                                funnel,
-                                with: .linearGradient(
-                                    Gradient(colors: [
-                                        pal.core.opacity(dark ? 0.22 : 0.16),
-                                        pal.highlight.opacity(dark ? 0.08 : 0.10)
-                                    ]),
-                                    startPoint: CGPoint(x: ghostX + ghostW, y: (srcTop + srcBot) * 0.5),
-                                    endPoint: CGPoint(x: barX, y: (dstTop + dstBot) * 0.5)
-                                )
-                            )
-
-                            var fEdge = Path()
-                            fEdge.move(to: CGPoint(x: ghostX + ghostW + 1, y: srcTop))
-                            fEdge.addLine(to: CGPoint(x: barX - 2, y: dstTop))
-                            fEdge.move(to: CGPoint(x: ghostX + ghostW + 1, y: srcBot))
-                            fEdge.addLine(to: CGPoint(x: barX - 2, y: dstBot))
-                            ctx.stroke(fEdge, with: .color(pal.core.opacity(0.62)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                        }
-
-                        // ---------------------------------------------------------
-                        // 3. ACCORDION-EXPANDED MAIN VERTICAL CHRONOLOGY BAR
-                        //    Sculpted 3D Opaque Frosted Glass Column
-                        // ---------------------------------------------------------
-                        let mainBarRect = CGRect(x: barX, y: topPad, width: barW, height: avail)
-                        let mainBarPath = Path(roundedRect: mainBarRect, cornerRadius: 7)
-
-                        // 3D depth cast shadow beneath the vertical chronology block
-                        ctx.fill(
-                            Path(roundedRect: mainBarRect.offsetBy(dx: 1.2, dy: 2.8), cornerRadius: 7),
-                            with: .color(Color.black.opacity(dark ? 0.45 : 0.15))
-                        )
-
-                        var barClip = ctx
-                        barClip.clip(to: mainBarPath)
-
-                        func drawBand(hiGa: Double, loGa: Double, color: Color, label: String, darkText: Bool, sub: Bool = false) {
-                            let y0 = yAccordion(hiGa, focus: focus, top: topPad, height: avail)
-                            let y1 = yAccordion(loGa, focus: focus, top: topPad, height: avail)
-                            let h = y1 - y0
-                            guard h > 0.4 else { return }
-                            let r = CGRect(x: barX, y: y0, width: barW, height: h)
-                            GlassCanvas.drawFrostedEraBand(ctx: &barClip, rect: r, color: color, vertical: true, isDark: dark)
-                            if h > 12.5 {
-                                let txtCol: Color = darkText ? Color(hex: 0x111418) : .white
-                                let fontSz: CGFloat = sub ? 9.5 : 10.5
-                                let t = Text(label).font(.system(size: fontSz, weight: darkText ? .semibold : .bold)).foregroundColor(txtCol)
-                                barClip.draw(t, at: CGPoint(x: barX + 6, y: (y0 + y1) * 0.5), anchor: .leading)
-                            }
-                        }
-
-                        // Future (+5.0 .. 0.0)
-                        drawBand(hiGa: 5.0, loGa: 0.0,
-                                 color: Color(hex: 0xF59E0B).opacity(focus == .cosmic ? 0.88 : 0.65),
-                                 label: l10n.pick("미래 (+50억)", "Future (+5 Ga)", "未来 (+5Ga)"),
-                                 darkText: true)
-
-                        // Phanerozoic / Cenozoic detail depending on focus
-                        if focus == .cenozoic {
-                            for ep in CosmicCatalog.cenozoicEpochs.reversed() {
-                                drawBand(hiGa: ep.endGa, loGa: ep.startGa, color: Color(hex: ep.hex), label: ep.full(lang), darkText: ep.darkText, sub: true)
-                            }
-                            drawBand(hiGa: -0.066, loGa: -0.5388, color: Color(hex: 0x7FC64E).opacity(0.85),
-                                     label: l10n.pick("중·고생대", "Meso·Paleo", "中・古生代"), darkText: true, sub: true)
-                        } else if focus == .phanerozoic {
-                            for p in CosmicCatalog.phanerozoicPeriods.reversed() {
-                                drawBand(hiGa: p.endGa, loGa: p.startGa, color: Color(hex: p.hex), label: p.full(lang), darkText: p.darkText)
-                            }
-                        } else {
-                            drawBand(hiGa: 0.0, loGa: -0.5388, color: Color(hex: 0x9AD9DD),
-                                     label: l10n.pick("현생누대", "Phanerozoic", "顕生代"), darkText: true)
-                        }
-
-                        // Proterozoic detail
-                        if focus == .proterozoic {
-                            for p in CosmicCatalog.proterozoicPeriods.reversed() {
-                                drawBand(hiGa: p.endGa, loGa: p.startGa, color: Color(hex: p.hex), label: p.full(lang), darkText: p.darkText, sub: true)
-                            }
-                        } else {
-                            drawBand(hiGa: -0.5388, loGa: -2.50, color: Color(hex: 0xF73563),
-                                     label: l10n.pick("원생누대", "Proterozoic", "原生代"), darkText: false)
-                        }
-
-                        // Archean & Hadean
-                        drawBand(hiGa: -2.50, loGa: -4.00, color: Color(hex: 0xF0047F),
-                                 label: l10n.pick("시생누대", "Archean", "太古代"), darkText: false)
-                        drawBand(hiGa: -4.00, loGa: -4.56, color: Color(hex: 0xAE027E),
-                                 label: l10n.pick("명왕누대", "Hadean", "冥王代"), darkText: false)
-
-                        // Pre-Earth Universe (-4.56 .. -13.8 Ga)
-                        drawBand(hiGa: -4.56, loGa: -13.8,
-                                 color: Color(hex: 0x38BDF8).opacity(focus == .cosmic ? 0.88 : 0.60),
-                                 label: l10n.pick("우주 (-138억)", "Cosmos (-13.8Ga)", "宇宙 (-138億)"),
-                                 darkText: true)
-
-                        // Sculpted 3D opaque glass bevel rim over the entire vertical column
-                        GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: mainBarRect, cornerRadius: 7, vertical: true, isDark: dark)
-
-                        // Accordion pleat separator highlights when focused
-                        if focus != .cosmic {
-                            for foldY in [dstTop, dstBot] {
-                                var pleat = Path()
-                                pleat.move(to: CGPoint(x: barX - 3, y: foldY))
-                                pleat.addLine(to: CGPoint(x: barX + barW + 3, y: foldY))
-                                ctx.stroke(pleat, with: .color(pal.core.opacity(0.82)), lineWidth: 1.4)
-                            }
-                        }
-
-                        // Highlight verified 0-320 Ma plate reconstruction bracket on right edge of bar
-                        let y0 = yAccordion(0.0, focus: focus, top: topPad, height: avail)
-                        let y320 = yAccordion(-0.320, focus: focus, top: topPad, height: avail)
-                        if y320 - y0 > 10 {
-                            let bxR = barX + barW + 3.5
-                            var br = Path()
-                            br.move(to: CGPoint(x: bxR, y: y0))
-                            br.addLine(to: CGPoint(x: bxR + 3.5, y: y0))
-                            br.addLine(to: CGPoint(x: bxR + 3.5, y: y320))
-                            br.addLine(to: CGPoint(x: bxR, y: y320))
-                            ctx.stroke(br, with: .color(pal.core.opacity(0.85)), lineWidth: 1.5)
-                            if y320 - y0 > 54 {
-                                var rot = ctx
-                                rot.translateBy(x: bxR + 10, y: (y0 + y320) * 0.5)
-                                rot.rotate(by: .degrees(90))
-                                let tag = Text(l10n.pick("판게아→현재", "0–320 Ma", "0–320 Ma"))
-                                    .font(.system(size: 8.5, weight: .bold))
-                                    .foregroundColor(accentColor)
-                                rot.draw(tag, at: .zero, anchor: .center)
-                            }
-                        }
-
-                        // Adaptive tick labels on left of accordion bar
-                        let ticks: [(Double, String)]
-                        switch focus {
-                        case .cosmic:
-                            ticks = [(5.0, "+5Ga"), (0.0, l10n.tickNow), (-4.56, "-4.56"), (-10.0, "-10"), (-13.8, "-13.8")]
-                        case .earth:
-                            ticks = [(5.0, "+5Ga"), (0.0, l10n.tickNow), (-0.54, "-0.54"), (-2.5, "-2.5"), (-4.0, "-4.0"), (-4.56, "-4.56"), (-13.8, "-13.8")]
-                        case .proterozoic:
-                            ticks = [(0.0, l10n.tickNow), (-0.54, "-0.54"), (-1.0, "-1.0"), (-1.6, "-1.6"), (-2.5, "-2.5"), (-4.56, "-4.56")]
-                        case .phanerozoic:
-                            ticks = [(5.0, "+5Ga"), (0.0, l10n.tickNow), (-0.066, "66M"), (-0.145, "145"), (-0.201, "201"), (-0.252, "252"), (-0.320, "320"), (-0.5388, "540M"), (-4.56, "-4.6G"), (-13.8, "-13.8")]
-                        case .cenozoic:
-                            ticks = [(0.0, l10n.tickNow), (-0.00258, "2.6M"), (-0.023, "23M"), (-0.034, "34M"), (-0.056, "56M"), (-0.066, "66M"), (-4.56, "-4.6G")]
-                        }
-                        var lastTickY: CGFloat = -100
-                        for (ga, lbl) in ticks {
-                            let ty = yAccordion(ga, focus: focus, top: topPad, height: avail)
-                            if abs(ty - lastTickY) < 11 { continue }
-                            lastTickY = ty
-                            var tp = Path()
-                            tp.move(to: CGPoint(x: barX - 3, y: ty))
-                            tp.addLine(to: CGPoint(x: barX, y: ty))
-                            ctx.stroke(tp, with: .color(muteColor), lineWidth: 1)
-                            let tt = Text(lbl).font(.system(size: 8.5, weight: ga == 0 ? .bold : .regular).monospacedDigit()).foregroundColor(ga == 0 ? inkColor : muteColor)
-                            ctx.draw(tt, at: CGPoint(x: barX - 4.5, y: ty), anchor: .trailing)
-                        }
-
-                        // ---------------------------------------------------------
-                        // 4. DUAL SYNCHRONIZED LIQUID-GLASS PLAYHEADS
-                        //    Sky-Blue Crystal Droplet (Linear Spine)
-                        //    + Sky/Pink Translucent 3D Liquid-Glass Bar & Droplet (Accordion)
-                        // ---------------------------------------------------------
-                        let pyLin = yLinear(state.cosmicTimeGa, top: topPad, height: avail)
-                        let pyAcc = yAccordion(state.cosmicTimeGa, focus: focus, top: topPad, height: avail)
-
-                        // Gleaming transparent sky-blue glass droplet gliding along the true-linear cosmic spine
-                        GlassCanvas.drawGlassDroplet(
-                            ctx: &ctx,
-                            center: CGPoint(x: ghostX + ghostW * 0.5, y: pyLin),
-                            radius: 5.2,
-                            palette: .sky,
-                            isDark: dark
-                        )
-
-                        // Translucent 3D Liquid-Glass horizontal lens bar + centered crystal glass droplet
-                        GlassCanvas.drawHorizontalGlassPlayhead(
-                            ctx: &ctx,
-                            x0: barX - 6.5,
-                            x1: barX + barW + 6.5,
-                            y: pyAcc,
-                            thickness: 9.2,
-                            palette: pal,
-                            isDark: dark,
-                            dropletX: barX + barW * 0.5,
-                            dropletRadius: 7.4
-                        )
-                    }
+                    // Layer 2: Featherlight 60/120 Hz Liquid-Glass Playhead Bars & Crystal Droplets Leaf!
+                    LeftGlassPlayheadView(
+                        clock: state.playheadClock,
+                        morph: state.accordionMorph,
+                        futureScenario: state.futureScenario,
+                        isDark: dark,
+                        topPad: topPad,
+                        avail: avail,
+                        ghostX: ghostX,
+                        ghostW: ghostW,
+                        barX: barX,
+                        barW: barW
+                    )
+                    .allowsHitTesting(false)
                 }
                 .contentShape(Rectangle())
                 .gesture(
@@ -386,8 +117,8 @@ struct TimeColumnView: View {
                                 let u = max(0, min(1, (val.location.y - topPad) / max(1, avail)))
                                 newGa = CosmicCatalog.maxGa - Double(u) * CosmicCatalog.spanGa
                             } else {
-                                // Dragging on the Accordion Main Bar!
-                                newGa = gaFromAccordionY(val.location.y, focus: focus, top: topPad, height: avail)
+                                // Dragging on the Accordion Main Bar (tracks live morph bounds pixel-tight!)
+                                newGa = state.accordionMorph.bounds.ga(fromY: val.location.y, top: topPad, height: avail)
                             }
                             state.selectCosmicTime(newGa, pausePlayback: true, autoAccordion: false)
                             triggerHapticIfCrossing(newGa)
@@ -405,9 +136,7 @@ struct TimeColumnView: View {
                     let active = (state.accordionFocus == f)
                     let chipPal: GlassPalette = (f == .cosmic) ? .sky : .pink
                     Button {
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) {
-                            state.accordionFocus = f
-                        }
+                        state.accordionFocus = f
                         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                     } label: {
                         Text(f.shortLabel(lang))
@@ -459,5 +188,279 @@ struct TimeColumnView: View {
             }
         }
         lastBoundaryHit = -1
+    }
+}
+
+/// Sculpted 3D Opaque Frosted Glass Chronology Tracks for Left Spine + Accordion Rail.
+/// Observes ONLY `AccordionMorphModel` (0 Hz during steady playback; silky 60/120 Hz while unfolding!).
+private struct LeftAccordionTracksView: View {
+    @ObservedObject var morph: AccordionMorphModel
+    let focus: AccordionFocus
+    let lang: AppLang
+    let l10n: L10n
+    let pal: GlassPalette
+    let accentColor: Color
+    let isDark: Bool
+    let topPad: CGFloat
+    let avail: CGFloat
+    let ghostX: CGFloat
+    let ghostW: CGFloat
+    let barX: CGFloat
+    let barW: CGFloat
+
+    private func yLinear(_ ga: Double) -> CGFloat {
+        let frac = (CosmicCatalog.maxGa - ga) / CosmicCatalog.spanGa
+        return topPad + CGFloat(max(0.0, min(1.0, frac))) * avail
+    }
+
+    var body: some View {
+        let b = morph.bounds
+        let dark = isDark
+        let inkColor: Color = dark ? Color(hex: 0xE9EDF2) : Color(hex: 0x111418)
+        let muteColor: Color = dark ? Color(hex: 0x9AA4B1) : Color(hex: 0x5D6672)
+
+        Canvas { ctx, _ in
+            // 1. TRUE LINEAR PROPORTION GHOST SPINE (-13.8 .. +5.0 Ga)
+            let gRect = CGRect(x: ghostX, y: topPad, width: ghostW, height: avail)
+            let gPath = Path(roundedRect: gRect, cornerRadius: 5.5)
+
+            ctx.fill(
+                Path(roundedRect: gRect.offsetBy(dx: 0.8, dy: 2.0), cornerRadius: 5.5),
+                with: .color(Color.black.opacity(dark ? 0.42 : 0.14))
+            )
+
+            let yLin0 = yLinear(0.0)
+            let yLinEarth = yLinear(-4.56)
+            let yLinPhan = yLinear(-0.5388)
+            let yLinProt = yLinear(-2.50)
+            let yLinArch = yLinear(-4.00)
+
+            var gClip = ctx
+            gClip.clip(to: gPath)
+            GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: gRect, color: Color(hex: 0x38BDF8).opacity(0.68), vertical: true, isDark: dark)
+            GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: topPad, width: ghostW, height: yLin0 - topPad), color: Color(hex: 0xF59E0B).opacity(0.75), vertical: true, isDark: dark)
+            GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLin0, width: ghostW, height: max(2, yLinPhan - yLin0)), color: Color(hex: 0x7FC64E), vertical: true, isDark: dark)
+            GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLinPhan, width: ghostW, height: yLinProt - yLinPhan), color: Color(hex: 0xF73563), vertical: true, isDark: dark)
+            GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLinProt, width: ghostW, height: yLinArch - yLinProt), color: Color(hex: 0xF0047F), vertical: true, isDark: dark)
+            GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLinArch, width: ghostW, height: yLinEarth - yLinArch), color: Color(hex: 0xAE027E), vertical: true, isDark: dark)
+
+            for ga in stride(from: -13.0, through: 5.0, by: 1.0) {
+                let ty = yLinear(ga)
+                var tp = Path()
+                tp.move(to: CGPoint(x: ghostX, y: ty))
+                tp.addLine(to: CGPoint(x: ghostX + (ga == 0 ? ghostW : 4), y: ty))
+                gClip.stroke(tp, with: .color(ga == 0 ? inkColor : Color.white.opacity(0.55)), lineWidth: ga == 0 ? 1.5 : 0.7)
+            }
+            GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: gRect, cornerRadius: 5.5, vertical: true, isDark: dark)
+
+            // 2. OPTICAL ZOOM FUNNEL RIBBON (smoothly fades & tracks morph bounds!)
+            let srcTop = yLinear(b.hiGa)
+            let srcBot = max(srcTop + 2.5, yLinear(b.loGa))
+            let dstTop = b.yPosition(forGa: b.hiGa, top: topPad, height: avail)
+            let dstBot = b.yPosition(forGa: b.loGa, top: topPad, height: avail)
+
+            if b.focusBlend > 0.02 {
+                let fb = Double(b.focusBlend)
+                let srcBox = CGRect(x: ghostX - 1.5, y: srcTop - 0.5, width: ghostW + 3, height: max(3, srcBot - srcTop + 1))
+                ctx.stroke(Path(roundedRect: srcBox, cornerRadius: 2.5), with: .color(pal.core.opacity(0.90 * fb)), lineWidth: 1.4)
+
+                var funnel = Path()
+                funnel.move(to: CGPoint(x: ghostX + ghostW + 1, y: srcTop))
+                funnel.addLine(to: CGPoint(x: barX - 2, y: dstTop))
+                funnel.addLine(to: CGPoint(x: barX - 2, y: dstBot))
+                funnel.addLine(to: CGPoint(x: ghostX + ghostW + 1, y: srcBot))
+                funnel.closeSubpath()
+                ctx.fill(
+                    funnel,
+                    with: .linearGradient(
+                        Gradient(colors: [
+                            pal.core.opacity((dark ? 0.22 : 0.16) * fb),
+                            pal.highlight.opacity((dark ? 0.08 : 0.10) * fb)
+                        ]),
+                        startPoint: CGPoint(x: ghostX + ghostW, y: (srcTop + srcBot) * 0.5),
+                        endPoint: CGPoint(x: barX, y: (dstTop + dstBot) * 0.5)
+                    )
+                )
+
+                var fEdge = Path()
+                fEdge.move(to: CGPoint(x: ghostX + ghostW + 1, y: srcTop))
+                fEdge.addLine(to: CGPoint(x: barX - 2, y: dstTop))
+                fEdge.move(to: CGPoint(x: ghostX + ghostW + 1, y: srcBot))
+                fEdge.addLine(to: CGPoint(x: barX - 2, y: dstBot))
+                ctx.stroke(fEdge, with: .color(pal.core.opacity(0.62 * fb)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            }
+
+            // 3. ACCORDION-EXPANDED MAIN VERTICAL CHRONOLOGY BAR
+            let mainBarRect = CGRect(x: barX, y: topPad, width: barW, height: avail)
+            let mainBarPath = Path(roundedRect: mainBarRect, cornerRadius: 7)
+
+            ctx.fill(
+                Path(roundedRect: mainBarRect.offsetBy(dx: 1.2, dy: 2.8), cornerRadius: 7),
+                with: .color(Color.black.opacity(dark ? 0.45 : 0.15))
+            )
+
+            var barClip = ctx
+            barClip.clip(to: mainBarPath)
+
+            func drawBand(hiGa: Double, loGa: Double, color: Color, label: String, darkText: Bool, sub: Bool = false) {
+                let y0 = b.yPosition(forGa: hiGa, top: topPad, height: avail)
+                let y1 = b.yPosition(forGa: loGa, top: topPad, height: avail)
+                let h = y1 - y0
+                guard h > 0.4 else { return }
+                let r = CGRect(x: barX, y: y0, width: barW, height: h)
+                GlassCanvas.drawFrostedEraBand(ctx: &barClip, rect: r, color: color, vertical: true, isDark: dark)
+                if h > 12.5 {
+                    let txtCol: Color = darkText ? Color(hex: 0x111418) : .white
+                    let fontSz: CGFloat = sub ? 9.5 : 10.5
+                    let t = Text(label).font(.system(size: fontSz, weight: darkText ? .semibold : .bold)).foregroundColor(txtCol)
+                    barClip.draw(t, at: CGPoint(x: barX + 6, y: (y0 + y1) * 0.5), anchor: .leading)
+                }
+            }
+
+            drawBand(hiGa: 5.0, loGa: 0.0,
+                     color: Color(hex: 0xF59E0B).opacity(focus == .cosmic ? 0.88 : 0.65),
+                     label: l10n.pick("미래 (+50억)", "Future (+5 Ga)", "未来 (+5Ga)"),
+                     darkText: true)
+
+            if focus == .cenozoic {
+                for ep in CosmicCatalog.cenozoicEpochs.reversed() {
+                    drawBand(hiGa: ep.endGa, loGa: ep.startGa, color: Color(hex: ep.hex), label: ep.full(lang), darkText: ep.darkText, sub: true)
+                }
+                drawBand(hiGa: -0.066, loGa: -0.5388, color: Color(hex: 0x7FC64E).opacity(0.85),
+                         label: l10n.pick("중·고생대", "Meso·Paleo", "中・古生代"), darkText: true, sub: true)
+            } else if focus == .phanerozoic {
+                for p in CosmicCatalog.phanerozoicPeriods.reversed() {
+                    drawBand(hiGa: p.endGa, loGa: p.startGa, color: Color(hex: p.hex), label: p.full(lang), darkText: p.darkText)
+                }
+            } else {
+                drawBand(hiGa: 0.0, loGa: -0.5388, color: Color(hex: 0x9AD9DD),
+                         label: l10n.pick("현생누대", "Phanerozoic", "顕生代"), darkText: true)
+            }
+
+            if focus == .proterozoic {
+                for p in CosmicCatalog.proterozoicPeriods.reversed() {
+                    drawBand(hiGa: p.endGa, loGa: p.startGa, color: Color(hex: p.hex), label: p.full(lang), darkText: p.darkText, sub: true)
+                }
+            } else {
+                drawBand(hiGa: -0.5388, loGa: -2.50, color: Color(hex: 0xF73563),
+                         label: l10n.pick("원생누대", "Proterozoic", "原生代"), darkText: false)
+            }
+
+            drawBand(hiGa: -2.50, loGa: -4.00, color: Color(hex: 0xF0047F),
+                     label: l10n.pick("시생누대", "Archean", "太古代"), darkText: false)
+            drawBand(hiGa: -4.00, loGa: -4.56, color: Color(hex: 0xAE027E),
+                     label: l10n.pick("명왕누대", "Hadean", "冥王代"), darkText: false)
+
+            drawBand(hiGa: -4.56, loGa: -13.8,
+                     color: Color(hex: 0x38BDF8).opacity(focus == .cosmic ? 0.88 : 0.60),
+                     label: l10n.pick("우주 (-138억)", "Cosmos (-13.8Ga)", "宇宙 (-138億)"),
+                     darkText: true)
+
+            GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: mainBarRect, cornerRadius: 7, vertical: true, isDark: dark)
+
+            if b.focusBlend > 0.02 {
+                let fb = Double(b.focusBlend)
+                for foldY in [dstTop, dstBot] {
+                    var pleat = Path()
+                    pleat.move(to: CGPoint(x: barX - 3, y: foldY))
+                    pleat.addLine(to: CGPoint(x: barX + barW + 3, y: foldY))
+                    ctx.stroke(pleat, with: .color(pal.core.opacity(0.82 * fb)), lineWidth: 1.4)
+                }
+            }
+
+            let y0 = b.yPosition(forGa: 0.0, top: topPad, height: avail)
+            let y320 = b.yPosition(forGa: -0.320, top: topPad, height: avail)
+            if y320 - y0 > 10 {
+                let bxR = barX + barW + 3.5
+                var br = Path()
+                br.move(to: CGPoint(x: bxR, y: y0))
+                br.addLine(to: CGPoint(x: bxR + 3.5, y: y0))
+                br.addLine(to: CGPoint(x: bxR + 3.5, y: y320))
+                br.addLine(to: CGPoint(x: bxR, y: y320))
+                ctx.stroke(br, with: .color(pal.core.opacity(0.85)), lineWidth: 1.5)
+                if y320 - y0 > 54 {
+                    var rot = ctx
+                    rot.translateBy(x: bxR + 10, y: (y0 + y320) * 0.5)
+                    rot.rotate(by: .degrees(90))
+                    let tag = Text(l10n.pick("판게아→현재", "0–320 Ma", "0–320 Ma"))
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundColor(accentColor)
+                    rot.draw(tag, at: .zero, anchor: .center)
+                }
+            }
+
+            let ticks: [(Double, String)]
+            switch focus {
+            case .cosmic:
+                ticks = [(5.0, "+5Ga"), (0.0, l10n.tickNow), (-4.56, "-4.56"), (-10.0, "-10"), (-13.8, "-13.8")]
+            case .earth:
+                ticks = [(5.0, "+5Ga"), (0.0, l10n.tickNow), (-0.54, "-0.54"), (-2.5, "-2.5"), (-4.0, "-4.0"), (-4.56, "-4.56"), (-13.8, "-13.8")]
+            case .proterozoic:
+                ticks = [(0.0, l10n.tickNow), (-0.54, "-0.54"), (-1.0, "-1.0"), (-1.6, "-1.6"), (-2.5, "-2.5"), (-4.56, "-4.56")]
+            case .phanerozoic:
+                ticks = [(5.0, "+5Ga"), (0.0, l10n.tickNow), (-0.066, "66M"), (-0.145, "145"), (-0.201, "201"), (-0.252, "252"), (-0.320, "320"), (-0.5388, "540M"), (-4.56, "-4.6G"), (-13.8, "-13.8")]
+            case .cenozoic:
+                ticks = [(0.0, l10n.tickNow), (-0.00258, "2.6M"), (-0.023, "23M"), (-0.034, "34M"), (-0.056, "56M"), (-0.066, "66M"), (-4.56, "-4.6G")]
+            }
+            var lastTickY: CGFloat = -100
+            for (ga, lbl) in ticks {
+                let ty = b.yPosition(forGa: ga, top: topPad, height: avail)
+                if abs(ty - lastTickY) < 11 { continue }
+                lastTickY = ty
+                var tp = Path()
+                tp.move(to: CGPoint(x: barX - 3, y: ty))
+                tp.addLine(to: CGPoint(x: barX, y: ty))
+                ctx.stroke(tp, with: .color(muteColor), lineWidth: 1)
+                let tt = Text(lbl).font(.system(size: 8.5, weight: ga == 0 ? .bold : .regular).monospacedDigit()).foregroundColor(ga == 0 ? inkColor : muteColor)
+                ctx.draw(tt, at: CGPoint(x: barX - 4.5, y: ty), anchor: .trailing)
+            }
+        }
+    }
+}
+
+/// Featherlight 60/120 Hz Leaf View drawing ONLY the two moving transparent Liquid-Glass playheads
+/// (Sky-Blue crystal droplet on Ghost Spine + Sky/Pink translucent glass lens bar & droplet on Accordion Rail).
+private struct LeftGlassPlayheadView: View {
+    @ObservedObject var clock: PlayheadClockModel
+    @ObservedObject var morph: AccordionMorphModel
+    let futureScenario: FutureClimateScenario
+    let isDark: Bool
+    let topPad: CGFloat
+    let avail: CGFloat
+    let ghostX: CGFloat
+    let ghostW: CGFloat
+    let barX: CGFloat
+    let barW: CGFloat
+
+    var body: some View {
+        let ga = clock.cosmicTimeGa
+        let pal = GlassPalette.forCosmic(ga: ga, scale: clock.cosmicScale, futureScenario: futureScenario)
+        let frac = (CosmicCatalog.maxGa - ga) / CosmicCatalog.spanGa
+        let pyLin = topPad + CGFloat(max(0.0, min(1.0, frac))) * avail
+        let pyAcc = morph.bounds.yPosition(forGa: ga, top: topPad, height: avail)
+
+        Canvas { ctx, _ in
+            // 1. Gleaming transparent sky-blue glass droplet gliding smoothly along the linear cosmic spine
+            GlassCanvas.drawGlassDroplet(
+                ctx: &ctx,
+                center: CGPoint(x: ghostX + ghostW * 0.5, y: pyLin),
+                radius: 5.2,
+                palette: .sky,
+                isDark: isDark
+            )
+
+            // 2. Translucent 3D Liquid-Glass horizontal lens bar + centered crystal glass droplet
+            GlassCanvas.drawHorizontalGlassPlayhead(
+                ctx: &ctx,
+                x0: barX - 6.5,
+                x1: barX + barW + 6.5,
+                y: pyAcc,
+                thickness: 9.2,
+                palette: pal,
+                isDark: isDark,
+                dropletX: barX + barW * 0.5,
+                dropletRadius: 7.4
+            )
+        }
     }
 }
