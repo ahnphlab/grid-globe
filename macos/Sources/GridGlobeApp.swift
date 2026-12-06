@@ -15,7 +15,7 @@ struct GridGlobeApp: App {
         }
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified)
-        .defaultSize(width: 1280, height: 820)
+        .defaultSize(width: 1400, height: 860)
         .commands {
             CommandGroup(replacing: .saveItem) {
                 Button(state.l10n.exportPNG) {
@@ -32,6 +32,26 @@ struct GridGlobeApp: App {
                     .keyboardShortcut("2", modifiers: .command)
                 Button(state.l10n.modeMaps) { state.mode = .maps }
                     .keyboardShortcut("3", modifiers: .command)
+
+                Divider()
+
+                Button(state.l10n.pick("우주 타임라인 패널 토글", "Toggle Cosmic Timeline Panel", "宇宙タイムライン切替")) {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+                        state.showCosmicTimeline.toggle()
+                    }
+                }
+                .keyboardShortcut("t", modifiers: .command)
+                .disabled(state.mode != .drift)
+
+                Button(state.l10n.pick("가로 파노라마 타임라인 열기", "Open Full-Width Panorama", "ワイドパノラマを開く")) {
+                    state.showPanorama = true
+                }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+
+                Button(state.l10n.pick("현재 시대 생물 도감 열기", "Open Era Fauna Encyclopedia", "時代生物図鑑を開く")) {
+                    state.selectedEraDetail = state.currentSpecimen
+                }
+                .keyboardShortcut("e", modifiers: .command)
 
                 Divider()
 
@@ -54,6 +74,18 @@ struct GridGlobeApp: App {
             }
 
             CommandMenu(state.l10n.pick("보기", "View", "表示")) {
+                Menu(state.l10n.pick("좌측 아코디언 확대", "Left Accordion Focus", "左アコーディオン拡大")) {
+                    ForEach(AccordionFocus.allCases) { f in
+                        Button(f.shortLabel(state.lang)) {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) {
+                                state.accordionFocus = f
+                            }
+                        }
+                    }
+                }
+
+                Divider()
+
                 Button(state.l10n.cloudsSubtle) { state.cloudPreset = .subtle }
                 Button(state.l10n.cloudsVivid) { state.cloudPreset = .vivid }
                 Button(state.l10n.cloudsOff) { state.cloudPreset = .off }

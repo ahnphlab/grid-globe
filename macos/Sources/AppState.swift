@@ -36,11 +36,36 @@ final class AppState: ObservableObject {
         didSet { renderer?.markDirty() }
     }
 
-    // Drift timeline
-    @Published var timeMa: Double = 320.0
+    // Unified Cosmic & Geological Timeline (-13.8 Ga .. +5.0 Ga)
+    // When cosmicTimeGa is in [-0.32, 0.0], timeMa == -cosmicTimeGa * 1000.0 (verified PALEOMAP drift)
+    @Published var cosmicTimeGa: Double = -0.320 {
+        didSet {
+            if cosmicTimeGa >= -0.3205 && cosmicTimeGa <= 0.0005 {
+                let ma = max(0.0, min(GeoCatalog.maxT, -cosmicTimeGa * 1000.0))
+                if abs(timeMa - ma) > 1e-4 { timeMa = ma }
+            }
+            renderer?.markDirty()
+        }
+    }
+    @Published var timeMa: Double = 320.0 {
+        didSet {
+            let ga = -timeMa / 1000.0
+            if cosmicTimeGa >= -0.3205 && cosmicTimeGa <= 0.0005 {
+                if abs(cosmicTimeGa - ga) > 1e-6 { cosmicTimeGa = ga }
+            }
+        }
+    }
+
+    @Published var accordionFocus: AccordionFocus = .phanerozoic
+    @Published var showCosmicTimeline: Bool = true {
+        didSet { renderer?.markDirty() }
+    }
+    @Published var showPanorama: Bool = false
+    @Published var selectedEraDetail: EraSpecimen? = nil
+    @Published var hoveredMilestoneId: String? = nil
+
     @Published var playing: Bool = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     @Published var speed: Double = 1.0
-    @Published var limitHintVisible: Bool = false
 
     // Shared view toggles
     @Published var autoRotate: Bool = false { didSet { renderer?.markDirty() } }
@@ -67,10 +92,21 @@ final class AppState: ObservableObject {
     @Published var showInspector: Bool = false
     @Published var showSearch: Bool = false
 
-    // Weak hook to Metal renderer for direct camera fly-to & PNG export
     weak var renderer: MetalGlobeRenderer?
 
     var l10n: L10n { L10n(lang: lang) }
+
+    var isVerifiedPlateRange: Bool {
+        mode == .globe || (cosmicTimeGa >= -0.3205 && cosmicTimeGa <= 0.0005)
+    }
+
+    var cosmicMood: CosmicVisualMood {
+        mode == .globe ? .verifiedPlate : CosmicCatalog.mood(at: cosmicTimeGa)
+    }
+
+    var currentSpecimen: EraSpecimen {
+        CosmicCatalog.specimen(at: mode == .globe ? 0.0 : cosmicTimeGa)
+    }
 
     init() {
         do {
@@ -91,37 +127,62 @@ final class AppState: ObservableObject {
     }
 
     func togglePlay() {
-        if !playing && timeMa <= 0.05 {
-            timeMa = GeoCatalog.maxT
-            limitHintVisible = false
+        if !playing {
+            if !isVerifiedPlateRange || timeMa <= 0.05 {
+                cosmicTimeGa = -0.320
+                timeMa = GeoCatalog.maxT
+                accordionFocus = .phanerozoic
+            }
         }
         playing.toggle()
         renderer?.markDirty()
     }
 
     func restartPangaea() {
+        cosmicTimeGa = -0.320
         timeMa = GeoCatalog.maxT
-        limitHintVisible = false
+        accordionFocus = .phanerozoic
         playing = true
         renderer?.markDirty()
     }
 
-    func scrubTime(to raw: Double) {
-        playing = false
-        if raw > GeoCatalog.maxT {
-            limitHintVisible = true
-            timeMa = GeoCatalog.maxT
+    func selectCosmicTime(_ ga: Double, pausePlayback: Bool = true, autoAccordion: Bool = false) {
+        if pausePlayback { playing = false }
+        let clamped = max(CosmicCatalog.minGa, min(CosmicCatalog.maxGa, ga))
+        cosmicTimeGa = clamped
+        if clamped >= -0.3205 && clamped <= 0.0005 {
+            timeMa = max(0, min(GeoCatalog.maxT, -clamped * 1000.0))
         } else {
-            limitHintVisible = false
-            timeMa = max(0, raw)
+            hoveredCapital = nil
+        }
+        if autoAccordion {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
+                if clamped > 0.001 || clamped < -4.56 {
+                    accordionFocus = .cosmic
+                } else if clamped < -2.50 {
+                    accordionFocus = .earth
+                } else if clamped < -0.5388 {
+                    accordionFocus = .proterozoic
+                } else if clamped < -0.066 {
+                    accordionFocus = .phanerozoic
+                } else {
+                    accordionFocus = .cenozoic
+                }
+            }
         }
         renderer?.markDirty()
     }
 
-    func stepTime(by delta: Double) {
+    func stepTime(by deltaMa: Double) {
         playing = false
-        limitHintVisible = false
-        timeMa = max(0, min(GeoCatalog.maxT, timeMa.rounded() + delta))
+        if isVerifiedPlateRange {
+            let nextMa = max(0, min(GeoCatalog.maxT, timeMa.rounded() + deltaMa))
+            timeMa = nextMa
+            cosmicTimeGa = -nextMa / 1000.0
+        } else {
+            let stepGa = (cosmicTimeGa < -4.56 || cosmicTimeGa > 0.1) ? 0.25 : 0.05
+            selectCosmicTime(cosmicTimeGa - (deltaMa > 0 ? stepGa : -stepGa))
+        }
         renderer?.markDirty()
     }
 
@@ -146,6 +207,9 @@ final class AppState: ObservableObject {
     }
 
     func focusCapital(index i: Int) {
+        if mode == .drift && !isVerifiedPlateRange {
+            selectCosmicTime(0.0)
+        }
         let t = (mode == .drift) ? timeMa : 0.0
         let ll = dataset.capitalLatLon(index: i, at: t)
         showCapitals = true
@@ -155,21 +219,13 @@ final class AppState: ObservableObject {
         flyTo(lon: ll.lon, lat: ll.lat)
     }
 
-    func cycleClouds() {
-        switch cloudPreset {
-        case .subtle: cloudPreset = .vivid
-        case .vivid: cloudPreset = .off
-        case .off: cloudPreset = .subtle
-        }
-    }
-
     func exportHighResPNG() {
         guard let renderer = renderer,
               let image = renderer.renderHighResSnapshot(width: 2560, height: 1600) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        let tag = mode == .drift ? "drift-\(Int(timeMa.rounded()))Ma" : "globe-\(globeResolution.rawValue)"
-        panel.nameFieldStringValue = "grid-globe-\(tag).png"
+        let tag = mode == .drift ? "grid-globe-\(CosmicCatalog.shortGaTag(cosmicTimeGa).replacingOccurrences(of: " ", with: ""))" : "globe-\(globeResolution.rawValue)"
+        panel.nameFieldStringValue = "\(tag).png"
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url,
            let tiff = image.tiffRepresentation,

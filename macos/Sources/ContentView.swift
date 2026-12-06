@@ -28,10 +28,22 @@ struct ContentView: View {
                     Text(state.l10n.modeMaps).tag(AppMode.maps)
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 320)
+                .frame(width: 310)
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
+                if state.mode == .drift {
+                    Button {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+                            state.showCosmicTimeline.toggle()
+                        }
+                    } label: {
+                        Image(systemName: state.showCosmicTimeline ? "sidebar.right" : "sidebar.right")
+                            .foregroundStyle(state.showCosmicTimeline ? accentColor : .primary)
+                    }
+                    .help(state.l10n.pick("우주 타임라인 & 생물 패널 토글 (⌘T)", "Toggle Cosmic Timeline & Fauna Panel (⌘T)", "宇宙タイムライン・生物パネル切替 (⌘T)"))
+                }
+
                 if state.mode != .maps {
                     Button {
                         state.showSearch.toggle()
@@ -60,9 +72,7 @@ struct ContentView: View {
 
                 Menu {
                     ForEach(AppLang.allCases) { l in
-                        Button {
-                            state.lang = l
-                        } label: {
+                        Button { state.lang = l } label: {
                             HStack {
                                 Text(l.badge)
                                 if state.lang == l { Image(systemName: "checkmark") }
@@ -85,14 +95,18 @@ struct ContentView: View {
         .sheet(isPresented: $state.showInspector) {
             VerificationSheetView(state: state)
         }
-        .frame(minWidth: 960, minHeight: 660)
+        .sheet(isPresented: $state.showPanorama) {
+            CosmicPanoramaSheet(state: state)
+        }
+        .sheet(item: $state.selectedEraDetail) { _ in
+            EraLifeDetailSheet(state: state, specimen: $state.selectedEraDetail)
+        }
+        .frame(minWidth: 1120, minHeight: 720)
     }
 
     @ViewBuilder
     private func themeMenuItem(_ choice: ThemeChoice, label: String) -> some View {
-        Button {
-            state.theme = choice
-        } label: {
+        Button { state.theme = choice } label: {
             HStack {
                 Text(label)
                 if state.theme == choice { Image(systemName: "checkmark") }
@@ -100,90 +114,112 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Full-bleed Metal Globe Workspace
+    // MARK: - Full-bleed Metal Globe Workspace + Left Accordion Spine + Right Cosmic Timeline & Fauna Frame
 
     private var globeWorkspace: some View {
         GeometryReader { geo in
             ZStack {
-                // Full-bleed 120Hz Metal Canvas (Sky + Globe + Clouds + Rayleigh/Mie Atmosphere)
+                // Full-bleed 120Hz Metal Canvas (Sky + Globe + Clouds + Rayleigh/Mie + Cosmic Moods)
                 MetalGlobeView(state: state)
                     .ignoresSafeArea()
 
-                // Left Floating Geological Time Column (Drift mode)
+                // Left Floating True-Proportion + Accordion Time Spine (Drift mode)
                 if state.mode == .drift {
-                    HStack {
+                    HStack(alignment: .top) {
                         TimeColumnView(state: state)
-                            .padding(.leading, 18)
-                            .padding(.top, 18)
-                            .padding(.bottom, 86)
+                            .padding(.leading, 14)
+                            .padding(.top, 14)
+                            .padding(.bottom, 76)
                         Spacer()
                     }
                 }
 
-                // Top-left floating Era / Event HUD (Drift mode)
+                // Top-left floating Era / Cosmic Event HUD (Drift mode)
                 if state.mode == .drift {
-                    VStack(alignment: .leading, spacing: 4) {
-                        let period = GeoCatalog.period(at: state.timeMa)
-                        let event = GeoCatalog.event(at: state.timeMa)
-                        Text(state.l10n.ageText(state.timeMa))
-                            .font(.system(size: 34, weight: .semibold, design: .default))
+                    VStack(alignment: .leading, spacing: 5) {
+                        if let moodBadge = state.cosmicMood.badge(state.lang) {
+                            HStack(spacing: 5) {
+                                Circle().fill(accentColor).frame(width: 6, height: 6)
+                                Text(moodBadge)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(accentColor)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(accentColor.opacity(0.14), in: Capsule())
+                        }
+
+                        Text(CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang))
+                            .font(.system(size: 28, weight: .semibold))
                             .monospacedDigit()
                             .contentTransition(.numericText())
-                            .animation(.easeOut(duration: 0.12), value: Int(state.timeMa.rounded()))
-                        Text("\(Int(state.timeMa.rounded())) Ma · \(period.name(state.lang)) · \(period.era(state.lang))")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        Text(event.text(state.lang))
-                            .font(.callout)
-                            .foregroundStyle(.primary.opacity(0.9))
-                            .frame(maxWidth: 370, alignment: .leading)
-                            .padding(.top, 2)
+                            .animation(.easeOut(duration: 0.12), value: CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang))
+
+                        if state.isVerifiedPlateRange {
+                            let period = GeoCatalog.period(at: state.timeMa)
+                            let event = GeoCatalog.event(at: state.timeMa)
+                            Text("\(Int(state.timeMa.rounded())) Ma · \(period.name(state.lang)) · \(period.era(state.lang))")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Text(event.text(state.lang))
+                                .font(.caption)
+                                .foregroundStyle(.primary.opacity(0.9))
+                                .frame(maxWidth: 300, alignment: .leading)
+
+                            // Compact inline map legend
+                            HStack(spacing: 10) {
+                                legendDot(Color(hex: 0xF6D32D), state.l10n.legLand)
+                                legendDot(Color(hex: 0xFBECB2), state.l10n.legCrust)
+                                legendDot(Color(hex: 0x81D8D0), state.l10n.legSea)
+                            }
+                            .padding(.top, 3)
+                        } else {
+                            let m = CosmicCatalog.nearestMilestone(to: state.cosmicTimeGa)
+                            Text("\(CosmicCatalog.shortGaTag(state.cosmicTimeGa)) · \(m.title(state.lang))")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text(m.detail(state.lang))
+                                .font(.caption)
+                                .foregroundStyle(.primary.opacity(0.9))
+                                .frame(maxWidth: 300, alignment: .leading)
+                        }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(.ultraThinMaterial.opacity(0.86), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                    )
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial.opacity(0.88), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.leading, 212)
-                    .padding(.top, 18)
+                    .padding(.leading, 228)
+                    .padding(.top, 14)
                     .allowsHitTesting(false)
                 }
 
-                // Top-right Legend (Drift mode)
-                if state.mode == .drift {
-                    VStack(alignment: .leading, spacing: 6) {
-                        legendRow(color: Color(hex: 0xF6D32D), text: state.l10n.legLand)
-                        legendRow(color: Color(hex: 0xFBECB2), text: state.l10n.legCrust)
-                        legendRow(color: Color(hex: 0x81D8D0), text: state.l10n.legSea)
+                // RIGHT SPACE: Telescopic Cosmic Timeline (Top-Mid) + Era Fauna Specimen Frame (Bottom-Right)
+                if state.mode == .drift && state.showCosmicTimeline {
+                    HStack {
+                        Spacer()
+                        VStack(spacing: 10) {
+                            CosmicTimelinePanel(state: state)
+                                .frame(maxHeight: .infinity)
+
+                            EraFaunaCard(state: state)
+                                .frame(width: 368, height: 106)
+                        }
+                        .padding(.trailing, 14)
+                        .padding(.top, 14)
+                        .padding(.bottom, 14)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.trailing, 18)
-                    .padding(.top, 18)
-                    .allowsHitTesting(false)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
-                // Limit Hint / Present Globe Cursor Readout / Planted Flags Pill
+                // Bottom Controls & Planted Flags Pill (aligned cleanly to the open globe center!)
+                let leftPad: CGFloat = (state.mode == .drift) ? 228 : 18
+                let rightPad: CGFloat = (state.mode == .drift && state.showCosmicTimeline) ? 392 : 18
+
                 VStack(spacing: 8) {
                     Spacer()
 
-                    if state.mode == .drift && state.limitHintVisible {
-                        Text(state.l10n.hintLimit)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .allowsHitTesting(false)
-                    }
-
-                    if state.mode == .drift && state.showCapitals && !state.plantedCapitals.isEmpty,
+                    if state.mode == .drift && state.isVerifiedPlateRange && state.showCapitals && !state.plantedCapitals.isEmpty,
                        let lastIdx = state.plantedCapitals.last {
                         let cap = state.dataset.capitals[lastIdx]
                         let ll = state.dataset.capitalLatLon(index: lastIdx, at: state.timeMa)
@@ -198,11 +234,9 @@ struct ContentView: View {
                                 coords: formatLatLon(ll.lat, ll.lon)
                             ))
                             .font(.callout.monospacedDigit())
-                            Button(state.l10n.clearFlags) {
-                                state.clearFlags()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            Button(state.l10n.clearFlags) { state.clearFlags() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
                         }
                         .padding(.leading, 12)
                         .padding(.trailing, 8)
@@ -222,12 +256,13 @@ struct ContentView: View {
                     }
 
                     bottomControlPill
-                        .padding(.bottom, 16)
+                        .padding(.bottom, 14)
                 }
-                .padding(.horizontal, 18)
+                .padding(.leading, leftPad)
+                .padding(.trailing, rightPad)
 
                 // Floating Frosted-Glass Capital Hover Card
-                if state.showCapitals, let hov = state.hoveredCapital {
+                if state.showCapitals && state.isVerifiedPlateRange, let hov = state.hoveredCapital {
                     capitalHoverCard(index: hov, containerSize: geo.size)
                         .allowsHitTesting(false)
                 }
@@ -235,15 +270,13 @@ struct ContentView: View {
         }
     }
 
-    private func legendRow(color: Color, text: String) -> some View {
-        HStack(spacing: 7) {
-            RoundedRectangle(cornerRadius: 3)
+    private func legendDot(_ color: Color, _ label: String) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2.5)
                 .fill(color)
-                .frame(width: 12, height: 12)
-                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.black.opacity(0.25), lineWidth: 0.7))
-            Text(text)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .frame(width: 9, height: 9)
+                .overlay(RoundedRectangle(cornerRadius: 2.5).strokeBorder(Color.black.opacity(0.25), lineWidth: 0.6))
+            Text(label).font(.system(size: 10)).foregroundStyle(.secondary)
         }
     }
 
@@ -251,123 +284,99 @@ struct ContentView: View {
 
     private var bottomControlPill: some View {
         let l10n = state.l10n
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             if state.mode == .drift {
-                // Play / Pause + Restart
                 Button {
                     state.togglePlay()
                 } label: {
-                    Label(state.playing ? l10n.pause : (state.timeMa <= 0.05 ? l10n.replay : l10n.play),
+                    Label(state.playing ? l10n.pause : (state.timeMa <= 0.05 && state.isVerifiedPlateRange ? l10n.replay : l10n.play),
                           systemImage: state.playing ? "pause.fill" : "play.fill")
-                        .font(.callout.weight(.semibold))
+                        .font(.caption.weight(.semibold))
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(colorScheme == .dark ? .white : .black)
                 .foregroundStyle(colorScheme == .dark ? .black : .white)
-                .controlSize(.regular)
+                .controlSize(.small)
 
                 Button {
                     state.restartPangaea()
                 } label: {
-                    Label(l10n.restart, systemImage: "backward.end.fill")
-                        .font(.callout)
+                    Image(systemName: "backward.end.fill")
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(l10n.restart)
 
-                Divider().frame(height: 18)
+                Divider().frame(height: 16)
 
-                // Speed selector
-                HStack(spacing: 3) {
+                HStack(spacing: 2) {
                     ForEach([0.5, 1.0, 2.0, 4.0], id: \.self) { sp in
-                        pillToggle(
-                            title: sp == 0.5 ? "0.5×" : "\(Int(sp))×",
-                            active: state.speed == sp
-                        ) {
+                        pillToggle(title: sp == 0.5 ? "0.5×" : "\(Int(sp))×", active: state.speed == sp) {
                             state.speed = sp
                         }
                     }
                 }
 
-                Divider().frame(height: 18)
+                Divider().frame(height: 16)
             } else {
-                // Present Globe: Block resolution
                 HStack(spacing: 3) {
                     ForEach(GlobeResolution.allCases) { res in
-                        pillToggle(title: res.label, active: state.globeResolution == res) {
-                            state.globeResolution = res
-                        }
+                        pillToggle(title: res.label, active: state.globeResolution == res) { state.globeResolution = res }
                     }
                 }
-
-                Divider().frame(height: 18)
-
-                // Region jump buttons
+                Divider().frame(height: 16)
                 HStack(spacing: 4) {
                     ForEach(GeoCatalog.regions) { reg in
-                        Button(reg.name(state.lang)) {
-                            state.flyTo(lon: reg.lon, lat: reg.lat)
-                        }
-                        .buttonStyle(.plain)
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
+                        Button(reg.name(state.lang)) { state.flyTo(lon: reg.lon, lat: reg.lat) }
+                            .buttonStyle(.plain)
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
                     }
                 }
-
-                Divider().frame(height: 18)
+                Divider().frame(height: 16)
             }
 
-            // Shared atmospheric & overlay toggles
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Menu {
                     cloudPresetRow(.subtle, label: l10n.cloudsSubtle)
                     cloudPresetRow(.vivid, label: l10n.cloudsVivid)
                     cloudPresetRow(.off, label: l10n.cloudsOff)
                     Divider()
-                    Button {
-                        state.atmosphereOn.toggle()
-                    } label: {
+                    Button { state.atmosphereOn.toggle() } label: {
                         HStack {
                             Text(l10n.atmosphere)
                             if state.atmosphereOn { Image(systemName: "checkmark") }
                         }
                     }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3) {
                         Image(systemName: state.cloudPreset == .off ? "cloud" : "cloud.fill")
                         Text(l10n.clouds)
                     }
                     .font(.caption.weight(.medium))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
                     .background(state.cloudPreset != .off ? Color.primary.opacity(0.14) : Color.clear, in: Capsule())
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
 
-                pillIconToggle(title: l10n.spin, systemImage: "arrow.triangle.2.circlepath", active: state.autoRotate) {
-                    state.autoRotate.toggle()
-                }
-                pillIconToggle(title: l10n.graticule, systemImage: "globe", active: state.showGraticule) {
-                    state.showGraticule.toggle()
-                }
-                pillIconToggle(title: l10n.capitals, systemImage: "mappin.and.ellipse", active: state.showCapitals) {
-                    state.showCapitals.toggle()
-                }
+                pillIconToggle(title: l10n.spin, systemImage: "arrow.triangle.2.circlepath", active: state.autoRotate) { state.autoRotate.toggle() }
+                pillIconToggle(title: l10n.graticule, systemImage: "globe", active: state.showGraticule) { state.showGraticule.toggle() }
+                pillIconToggle(title: l10n.capitals, systemImage: "mappin.and.ellipse", active: state.showCapitals) { state.showCapitals.toggle() }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
         .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.40 : 0.12), radius: 18, y: 6)
     }
 
     private func cloudPresetRow(_ preset: CloudPreset, label: String) -> some View {
-        Button {
-            state.cloudPreset = preset
-        } label: {
+        Button { state.cloudPreset = preset } label: {
             HStack {
                 Text(label)
                 if state.cloudPreset == preset { Image(systemName: "checkmark") }
@@ -378,9 +387,9 @@ struct ContentView: View {
     private func pillToggle(title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.caption.weight(active ? .semibold : .regular).monospacedDigit())
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
+                .font(.system(size: 11, weight: active ? .semibold : .regular).monospacedDigit())
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
                 .background(active ? Color.primary : Color.clear, in: Capsule())
                 .foregroundStyle(active ? (colorScheme == .dark ? Color.black : Color.white) : Color.primary)
         }
@@ -389,20 +398,18 @@ struct ContentView: View {
 
     private func pillIconToggle(title: String, systemImage: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Image(systemName: systemImage)
                 Text(title)
             }
-            .font(.caption.weight(active ? .semibold : .medium))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
+            .font(.system(size: 11, weight: active ? .semibold : .medium))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
             .background(active ? Color.primary : Color.primary.opacity(0.05), in: Capsule())
             .foregroundStyle(active ? (colorScheme == .dark ? Color.black : Color.white) : Color.primary)
         }
         .buttonStyle(.plain)
     }
-
-    // MARK: - Floating Frosted-Glass Capital Hover Card
 
     private func capitalHoverCard(index i: Int, containerSize: CGSize) -> some View {
         let cap = state.dataset.capitals[i]
@@ -410,66 +417,35 @@ struct ContentView: View {
         let ll = state.dataset.capitalLatLon(index: i, at: t)
         let l10n = state.l10n
         let planted = state.plantedCapitals.contains(i)
-        let cardW: CGFloat = 264
-        let cardH: CGFloat = 175
+        let cardW: CGFloat = 264, cardH: CGFloat = 175
 
-        var x = state.hoverPoint.x + 18
-        var y = state.hoverPoint.y + 18
+        var x = state.hoverPoint.x + 18, y = state.hoverPoint.y + 18
         if x + cardW > containerSize.width - 14 { x = state.hoverPoint.x - cardW - 18 }
         if y + cardH > containerSize.height - 84 { y = state.hoverPoint.y - cardH - 18 }
-        x = max(14, x)
-        y = max(14, y)
+        x = max(14, x); y = max(14, y)
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 10) {
                 Image(nsImage: state.dataset.croppedFlag(index: i))
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 44, height: 33)
+                    .resizable().interpolation(.high).frame(width: 44, height: 33)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.7))
-
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(cap.countryName(state.lang))
-                        .font(.headline)
-                    if state.lang != .en {
-                        Text(cap.en)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(cap.countryName(state.lang)).font(.headline)
+                    if state.lang != .en { Text(cap.en).font(.caption).foregroundStyle(.secondary) }
                 }
             }
-
             HStack(spacing: 4) {
                 Text(l10n.capLabel).foregroundStyle(.secondary)
-                Text(cap.capitalName(state.lang))
-                    .fontWeight(.semibold)
-                    .foregroundStyle(accentColor)
-                if state.lang != .en {
-                    Text("· \(cap.cap)").foregroundStyle(.secondary)
-                }
-            }
-            .font(.callout)
-
+                Text(cap.capitalName(state.lang)).fontWeight(.semibold).foregroundStyle(accentColor)
+                if state.lang != .en { Text("· \(cap.cap)").foregroundStyle(.secondary) }
+            }.font(.callout)
             let posTitle = (t < 0.5) ? l10n.posPresent : l10n.posPast(l10n.ageText(t))
-            Text("\(posTitle): \(formatLatLon(ll.lat, ll.lon))")
-                .font(.caption.monospacedDigit())
-
-            if let n = cap.note(state.lang) {
-                Text(n).font(.caption2).foregroundStyle(.secondary)
-            }
-            if state.mode == .drift && t > Double(cap.from) + 0.5 {
-                Text(l10n.noteFrom(cap.from)).font(.caption2).foregroundStyle(.secondary)
-            }
-            if state.mode == .drift && cap.kind == "ocean" && t > 0.5 {
-                Text(l10n.noteOcean).font(.caption2).foregroundStyle(.secondary)
-            }
-            if state.mode == .drift {
-                Text(planted ? l10n.tipUnplant : l10n.tipPlant)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary.opacity(0.85))
-                    .padding(.top, 2)
-            }
+            Text("\(posTitle): \(formatLatLon(ll.lat, ll.lon))").font(.caption.monospacedDigit())
+            if let n = cap.note(state.lang) { Text(n).font(.caption2).foregroundStyle(.secondary) }
+            if state.mode == .drift && t > Double(cap.from) + 0.5 { Text(l10n.noteFrom(cap.from)).font(.caption2).foregroundStyle(.secondary) }
+            if state.mode == .drift && cap.kind == "ocean" && t > 0.5 { Text(l10n.noteOcean).font(.caption2).foregroundStyle(.secondary) }
+            if state.mode == .drift { Text(planted ? l10n.tipUnplant : l10n.tipPlant).font(.caption2).foregroundStyle(.secondary.opacity(0.85)).padding(.top, 2) }
         }
         .padding(12)
         .frame(width: cardW, alignment: .leading)

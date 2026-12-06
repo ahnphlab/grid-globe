@@ -11,6 +11,7 @@ struct Uniforms {
     float4 params;         // x = frameFrac f, y = crustWeight cw, z = cloudCoverage, w = isDark
     float4 params2;        // x = atmoStrength, y = aspect, z = tanHalfFov, w = animTime
     float4 viewport;       // x = widthPx, y = heightPx, z = dotSizePx, w = flagHeightPx
+    float4 cosmic;         // x = moodId (0..8), y = moodIntensity (0..1), z = cosmicTimeGa, w = centerOffsetNDC
 };
 
 struct SphereVertex {
@@ -100,7 +101,6 @@ float snoise3(float3 v) {
 float fbm4(float3 p) {
     float v = 0.0;
     float a = 0.5;
-    // Slight axis rotation per octave eliminates axial symmetry
     const float3x3 rot = float3x3(
         float3( 0.80,  0.60,  0.00),
         float3(-0.60,  0.80,  0.00),
@@ -123,7 +123,6 @@ inline float3 rotateY(float3 p, float ang) {
     return float3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
 }
 
-// Divergence-free tangent-plane spherical curl modulated by Coriolis sign sin(lat)
 float3 sphericalCoriolisCurl(float3 p, float t) {
     float e = 0.055;
     float3 q = p * 1.45 + float3(0.0, t * 0.0025, -t * 0.002);
@@ -135,19 +134,13 @@ float3 sphericalCoriolisCurl(float3 p, float t) {
     return cross(p, grad) * (0.40 + 0.60 * coriolis);
 }
 
-// Dual-phase zonal circulation flow (Hadley trade winds, Ferrel westerlies, polar easterlies)
-// Prevents infinite shear stretching while keeping continuous realistic planetary drift
 float cloudDensityAtPhase(float3 p, float phaseOffset, float slowTime, bool detailed) {
     float lat = asin(clamp(p.y, -1.0, 1.0));
-    // Equator westward (-), mid-latitudes eastward (+), poles calm westward
     float zonalSpeed = -0.26 * cos(lat * 3.0) + 0.08;
     float3 adv = rotateY(p, phaseOffset * zonalSpeed + slowTime * 0.014);
-
-    // Sweeping Coriolis curl swirls for planetary cyclones & trade-wind arms
     float3 curl = sphericalCoriolisCurl(adv, slowTime);
     float3 warped = normalize(adv + curl * 0.30);
 
-    // Meteorological latitude band envelope: ITCZ + mid-latitude storm tracks, clearer subtropics
     float absLat = abs(lat);
     float itcz = exp(-pow(absLat / 0.22, 2.0)) * 0.11;
     float subtropicClear = exp(-pow((absLat - 0.44) / 0.19, 2.0)) * 0.12;
@@ -158,9 +151,7 @@ float cloudDensityAtPhase(float3 p, float phaseOffset, float slowTime, bool deta
         float m = fbm2(warped * 2.25 + float3(0.0, 0.0, slowTime * 0.004));
         return m * 0.5 + 0.5 + latBias;
     }
-
     float macro = fbm4(warped * 2.25 + float3(0.0, 0.0, slowTime * 0.004));
-    // Soft gossamer cirrus filaments trailing along the curl flow
     float3 wispPos = normalize(warped + curl * 0.14) * 5.2;
     float wisps = fbm2(wispPos + float3(slowTime * 0.009, 0.0, 0.0));
     return (macro * 0.78 + wisps * 0.22) * 0.5 + 0.5 + latBias;
@@ -177,14 +168,13 @@ float samplePlanetaryClouds(float3 p, float cloudTime, float coverage, bool deta
     float d1 = cloudDensityAtPhase(p, ph1 - 0.5, cloudTime, detailed);
     float raw = mix(d0, d1, blend);
 
-    // Sculpted fluffy-yet-airy cloud silhouettes (clean open sky, crisp cloud decks)
     float thresh = mix(0.67, 0.44, clamp(coverage, 0.0, 1.0));
     float d = smoothstep(thresh, thresh + 0.19, raw);
     return pow(d, 0.85);
 }
 
 // ============================================================================
-// 1. Sky & Observatory Backdrop Shader
+// 1. Sky, Observatory Starfield & Deep Cosmic Nebula / Red Giant Backdrop
 // ============================================================================
 
 struct SkyOut {
@@ -221,23 +211,26 @@ float starLayer(float2 uv, float scale, float time, float threshold) {
 
 fragment float4 skyFrag(SkyOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
     float2 p = in.uv * 2.0 - 1.0;
-    p.x *= u.params2.y; // aspect
+    // Align sky glow center with the optically centered globe!
+    p.x -= u.cosmic.w;
+    p.x *= u.params2.y;
 
+    int mood = int(round(u.cosmic.x));
     float isDark = u.params.w;
+    // Pre-Earth cosmic era & Red Giant merger automatically evoke deep cosmic sky
+    float skyDark = (mood == 1 || mood == 8) ? mix(isDark, 1.0, 0.88) : isDark;
     float r = length(p);
 
-    // Light mode: serene porcelain museum gallery backdrop
+    // Light mode museum porcelain gallery backdrop
     float3 lightCenter = float3(0.992, 0.995, 0.998);
     float3 lightEdge   = float3(0.925, 0.942, 0.962);
     float3 lightSky = mix(lightCenter, lightEdge, smoothstep(0.15, 1.65, r));
-    // Whisper-soft cyan atmospheric gallery halo behind center globe
     lightSky = mix(lightSky, float3(0.94, 0.985, 0.992), exp(-r * r * 2.2) * 0.35);
 
-    // Dark mode: deep observatory twilight-obsidian sky + sparse crisp stars
+    // Dark mode observatory night sky + stars
     float3 darkCenter = float3(0.043, 0.064, 0.112);
     float3 darkEdge   = float3(0.018, 0.025, 0.048);
     float3 darkSky = mix(darkCenter, darkEdge, smoothstep(0.10, 1.55, r));
-    // Subtle sunward nebula/twilight warmth upper-left
     float sunWash = exp(-length(p - float2(-0.85, 0.55)) * 1.45);
     darkSky += float3(0.035, 0.045, 0.085) * sunWash;
 
@@ -245,15 +238,42 @@ fragment float4 skyFrag(SkyOut in [[stage_in]], constant Uniforms& u [[buffer(0)
     float s1 = starLayer(starUV, 36.0, u.params2.w, 0.955);
     float s2 = starLayer(starUV + 0.37, 78.0, u.params2.w * 0.7, 0.972) * 0.62;
     float3 starTint = mix(float3(0.80, 0.90, 1.0), float3(1.0, 0.95, 0.84), hash21(floor(starUV * 36.0) + 9.1));
-    float starMask = smoothstep(0.32, 0.80, r);
+    float starMask = (mood == 1) ? 1.0 : smoothstep(0.30, 0.78, r);
     darkSky += starTint * (s1 + s2) * 0.95 * starMask;
 
-    float3 col = mix(lightSky, darkSky, isDark);
+    // Special Cosmic Nebula & Supernova for Pre-Earth (-13.8 .. -4.56 Ga)
+    if (mood == 1) {
+        float t = u.params2.w * 0.06;
+        float neb1 = fbm4(float3(p * 1.65, t));
+        float neb2 = fbm2(float3(p * 3.4 - float2(t, -t), t * 0.7));
+        float coreGlow = exp(-r * r * 3.8);
+        float disk = exp(-pow(p.y * 3.2 + p.x * 0.9, 2.0)) * exp(-r * 1.3);
+        float3 cGold = float3(1.00, 0.78, 0.36);
+        float3 cTeal = float3(0.32, 0.82, 0.88);
+        float3 cViolet = float3(0.45, 0.22, 0.68);
+        float3 nebCol = mix(cViolet, cTeal, smoothstep(-0.3, 0.4, neb1)) * max(0.0, neb1 * 0.5 + 0.45);
+        nebCol += cGold * (coreGlow * 0.85 + disk * 0.35 + max(0.0, neb2) * 0.25 * exp(-r * 1.4));
+        darkSky += nebCol * 0.58;
+    }
+    // Special Red Giant Sun & Milky Way–Andromeda Merger (+2.2 .. +5.0 Ga)
+    else if (mood == 8) {
+        float t = u.params2.w * 0.04;
+        float rgDist = length(p - float2(-0.72, 0.38));
+        float rgGlow = exp(-rgDist * 1.65);
+        float rgCore = exp(-rgDist * 5.2);
+        // Andromeda–Milky Way tidal luminous spiral ribbon
+        float band = exp(-pow((p.y - 0.15) * 3.4 - p.x * 1.15, 2.0)) * exp(-r * 0.75);
+        float dust = fbm2(float3(p * 3.2, t)) * 0.5 + 0.5;
+        darkSky += float3(0.88, 0.24, 0.12) * rgGlow * 0.58 + float3(1.0, 0.74, 0.42) * rgCore * 0.75;
+        darkSky += float3(0.68, 0.76, 0.98) * band * dust * 0.42;
+    }
+
+    float3 col = mix(lightSky, darkSky, skyDark);
     return float4(col, 1.0);
 }
 
 // ============================================================================
-// 2. Globe Surface Shader (Stepped Grid + Enamel Lighting + Cloud Shadows)
+// 2. Globe Surface Shader (Verified Stepped Grid + Conceptual Deep-Time Moods)
 // ============================================================================
 
 struct GlobeOut {
@@ -286,45 +306,98 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
                           constant Uniforms& u [[buffer(0)]],
                           texture2d<float> texA [[texture(0)]],
                           texture2d<float> texB [[texture(1)]]) {
-    constexpr sampler nearestSamp(address::repeat, filter::nearest);
-    float ka = texA.sample(nearestSamp, in.uv).r;
-    float kb = texB.sample(nearestSamp, in.uv).r;
-
-    float f = u.params.x;
-    float cw = u.params.y;
-    float3 baseA = mapColor(ka, cw);
-    float3 baseB = mapColor(kb, cw);
-    float3 albedo = mix(baseA, baseB, f);
-
-    // Ocean vs land mask for subtle ceramic-glaze specular differentiation
-    float isSea = mix(ka <= 0.25 ? 1.0 : 0.0, kb <= 0.25 ? 1.0 : 0.0, f);
+    int mood = int(round(u.cosmic.x));
+    if (mood == 1) discard_fragment(); // Pre-Earth cosmic era -> nebula sky takes center stage!
 
     float3 N = normalize(in.worldNormal);
     float3 L = normalize(u.sunDir.xyz);
     float3 V = normalize(u.cameraPos.xyz - in.worldPos);
     float ndotl = dot(N, L);
     float ndotv = max(dot(N, V), 0.0);
+    float3 localP = normalize(in.localPos);
 
-    // Museum-exhibit soft wrap shading (preserves vibrant readability while sculpting 3D volume)
+    float3 albedo;
+    float isSea = 0.0;
+    float3 emissive = float3(0.0);
+
+    if (mood == 0) {
+        // Verified PALEOMAP / Present-day stepped grid (100% untouched!)
+        constexpr sampler nearestSamp(address::repeat, filter::nearest);
+        float ka = texA.sample(nearestSamp, in.uv).r;
+        float kb = texB.sample(nearestSamp, in.uv).r;
+        float f = u.params.x;
+        float cw = u.params.y;
+        albedo = mix(mapColor(ka, cw), mapColor(kb, cw), f);
+        isSea = mix(ka <= 0.25 ? 1.0 : 0.0, kb <= 0.25 ? 1.0 : 0.0, f);
+    } else if (mood == 2) {
+        // Hadean Proto-Earth: dark basaltic crust + glowing molten magma fissures
+        float n = fbm4(localP * 3.8 + float3(0.0, u.params2.w * 0.012, 0.0));
+        float ridge = 1.0 - abs(snoise3(localP * 6.2 + float3(n * 0.8)));
+        float lava = smoothstep(0.76, 0.96, ridge);
+        albedo = mix(float3(0.16, 0.12, 0.13), float3(0.32, 0.20, 0.16), smoothstep(-0.3, 0.5, n));
+        emissive = mix(float3(0.95, 0.28, 0.04), float3(1.0, 0.82, 0.28), lava) * lava * 1.45;
+    } else if (mood == 3) {
+        // Archean Ocean World: mineral jade-emerald iron-rich ocean + proto-craton islands
+        float cont = fbm4(localP * 2.6 + float3(3.1, 1.2, -2.4));
+        float land = smoothstep(0.32, 0.36, cont);
+        albedo = mix(float3(0.24, 0.52, 0.46), float3(0.62, 0.56, 0.38), land);
+        isSea = 1.0 - land;
+    } else if (mood == 4) {
+        // Great Oxidation Event & BIF: iron-oxide banded seas transitioning toward blue ocean + growing continents
+        float cont = fbm4(localP * 2.4 + float3(-1.4, 2.8, 0.7));
+        float land = smoothstep(0.18, 0.22, cont);
+        float bif = smoothstep(-0.2, 0.4, snoise3(localP * 7.0));
+        float3 seaCol = mix(float3(0.30, 0.62, 0.66), float3(0.68, 0.34, 0.24), bif * 0.45);
+        albedo = mix(seaCol, float3(0.84, 0.72, 0.42), land);
+        isSea = 1.0 - land;
+    } else if (mood == 5) {
+        // Snowball Earth (1st & 2nd global glaciations): crystalline glacier white + fractured ice-blue rifts
+        float ice = fbm4(localP * 3.5);
+        float cracks = 1.0 - abs(snoise3(localP * 8.5));
+        float rift = smoothstep(0.86, 0.97, cracks);
+        albedo = mix(float3(0.84, 0.93, 0.98), float3(0.98, 0.99, 1.0), smoothstep(-0.3, 0.4, ice));
+        albedo = mix(albedo, float3(0.56, 0.80, 0.94), rift * 0.65);
+        isSea = 0.65; // icy crystalline specular sheen
+    } else if (mood == 6) {
+        // Proterozoic / Rodinia / Ediacaran / Pre-320 Ma Paleozoic Earth
+        float cont = fbm4(localP * 2.1 + float3(0.5, -1.1, 2.2));
+        float land = smoothstep(0.12, 0.16, cont);
+        albedo = mix(float3(0.42, 0.78, 0.80), float3(0.90, 0.78, 0.34), land);
+        isSea = 1.0 - land;
+    } else if (mood == 7) {
+        // Deep Future (+0.25 .. +2.0 Ga): Final supercontinent & arid warming ocean
+        float cont = fbm4(localP * 1.9 + float3(2.2, 0.4, -1.8));
+        float land = smoothstep(-0.04, 0.02, cont);
+        albedo = mix(float3(0.36, 0.66, 0.68), float3(0.88, 0.68, 0.32), land);
+        isSea = 1.0 - land;
+    } else {
+        // Red Giant Sun phase (+2.2 .. +5.0 Ga): scorched crimson-bronze future planet
+        float cont = fbm4(localP * 3.2);
+        albedo = mix(float3(0.34, 0.16, 0.12), float3(0.76, 0.42, 0.20), smoothstep(-0.35, 0.45, cont));
+        float heat = smoothstep(0.15, 0.95, ndotl);
+        emissive = float3(0.52, 0.14, 0.04) * heat * 0.45;
+    }
+
+    // Museum-exhibit soft wrap shading
     float wrap = smoothstep(-0.42, 1.0, ndotl);
     float3 lit = mix(float3(0.70, 0.74, 0.82), float3(1.04, 1.03, 1.00), wrap);
-    // Warm subtle twilight band near terminator
+    if (mood == 8) {
+        lit = mix(float3(0.38, 0.24, 0.28), float3(1.25, 0.76, 0.56), wrap);
+    }
     float term = exp(-pow((ndotl + 0.04) / 0.24, 2.0));
     lit += float3(0.055, 0.025, 0.005) * term * u.params2.x;
 
-    float3 col = albedo * lit;
+    float3 col = albedo * lit + emissive;
 
-    // Glazed enamel subtle sheen on Tiffany sea only (matte land, satin sea)
+    // Glazed enamel subtle sheen on sea / ice
     float3 H = normalize(L + V);
     float spec = pow(max(dot(N, H), 0.0), 40.0) * smoothstep(-0.05, 0.35, ndotl);
     col += float3(1.0, 0.99, 0.96) * spec * 0.11 * isSea;
 
-    // Projected soft cloud shadow on globe surface (gives authentic floating cloud altitude!)
+    // Projected soft cloud shadow on globe surface
     float cloudCov = u.params.z;
-    if (cloudCov > 0.001 && ndotl > -0.15) {
-        float3 localP = normalize(in.localPos);
+    if (cloudCov > 0.001 && ndotl > -0.15 && mood != 2 && mood != 8) {
         float3 localSun = normalize((u.invModel * float4(L, 0.0)).xyz);
-        // Tangent projection of sun direction at altitude h = 0.017
         float3 sunTang = localSun - localP * dot(localSun, localP);
         float3 shadowP = normalize(localP + sunTang * 0.020);
         float sh = samplePlanetaryClouds(shadowP, u.sunDir.w, cloudCov, false);
@@ -332,9 +405,10 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
         col = mix(col, col * float3(0.84, 0.89, 0.95), sh * 0.20 * sunFade);
     }
 
-    // Subtle Rayleigh aerial perspective blueing at grazing horizon
+    // Subtle atmospheric limb perspective
     float fresnel = pow(1.0 - ndotv, 3.4);
-    float3 limbDay = float3(0.46, 0.76, 0.98);
+    float3 limbDay = (mood == 2 || mood == 8) ? float3(1.0, 0.48, 0.22)
+                   : (mood == 3 ? float3(0.86, 0.74, 0.46) : float3(0.46, 0.76, 0.98));
     float3 limbDusk = float3(0.95, 0.56, 0.34);
     float3 limbCol = mix(limbDusk, limbDay, smoothstep(-0.20, 0.35, ndotl));
     float limbVis = smoothstep(-0.35, 0.20, ndotl) * 0.42 + 0.08;
@@ -371,7 +445,12 @@ inline float hgPhase(float cosTheta, float g) {
 }
 
 fragment float4 cloudFrag(CloudOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    int mood = int(round(u.cosmic.x));
+    if (mood == 1 || mood == 8) discard_fragment();
+
     float cov = u.params.z;
+    if (mood == 2) cov *= 0.55; // hazy primordial steam clouds
+    if (mood == 5) cov *= 0.45; // thin cold polar clouds over Snowball Earth
     if (cov <= 0.001) discard_fragment();
 
     float3 localP = normalize(in.localPos);
@@ -384,22 +463,18 @@ fragment float4 cloudFrag(CloudOut in [[stage_in]], constant Uniforms& u [[buffe
     float ndotl = dot(N, L);
     float ndotv = max(dot(N, V), 0.0);
 
-    // Beer-Lambert directional self-shadowing (1 offset sample toward the sun)
-    // Pure sunlit silk-white tops + cool cerulean-ivory crevices (never muddy grey!)
     float3 localSun = normalize((u.invModel * float4(L, 0.0)).xyz);
     float dSun = samplePlanetaryClouds(normalize(localP + localSun * 0.026), u.sunDir.w, cov, false);
     float sunLit = exp(-dSun * 1.15);
     float ridge = clamp((density - dSun) * 1.6 + 0.5, 0.0, 1.0);
 
-    // Dual-lobe Henyey-Greenstein silver lining on sunward limb
     float cosTheta = dot(-V, L);
     float silver = hgPhase(cosTheta, 0.68) * 0.28;
 
-    // Color temperature shift across sunlit silk-white / cool underside / warm dusk apricot
     float dayMask = smoothstep(-0.22, 0.30, ndotl);
     float duskMask = exp(-pow((ndotl + 0.02) / 0.24, 2.0));
-    float3 cTop    = float3(1.00, 0.999, 0.994);
-    float3 cShadow = float3(0.84, 0.90, 0.97);
+    float3 cTop    = (mood == 2) ? float3(1.0, 0.86, 0.72) : float3(1.00, 0.999, 0.994);
+    float3 cShadow = (mood == 2) ? float3(0.58, 0.44, 0.42) : float3(0.84, 0.90, 0.97);
     float3 cDusk   = float3(1.00, 0.84, 0.68);
     float3 cNight  = float3(0.62, 0.72, 0.86);
 
@@ -408,10 +483,8 @@ fragment float4 cloudFrag(CloudOut in [[stage_in]], constant Uniforms& u [[buffe
     cloudCol = mix(cloudCol, cDusk, duskMask * 0.38 * u.params2.x);
     cloudCol = min(float3(1.0), cloudCol + float3(1.0, 0.97, 0.92) * silver * smoothstep(-0.1, 0.5, ndotl));
 
-    // Graceful horizon fade so clouds wrap softly around the limb
     float limbFade = smoothstep(0.02, 0.22, ndotv);
     float alpha = clamp(density * mix(0.76, 0.88, cov) * limbFade, 0.0, 0.88);
-
     return float4(cloudCol, alpha);
 }
 
@@ -443,15 +516,22 @@ inline float2 raySphere(float3 ro, float3 rd, float rad) {
 }
 
 fragment float4 atmoFrag(AtmoOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    int mood = int(round(u.cosmic.x));
     float strength = u.params2.x;
-    if (strength <= 0.001) discard_fragment();
+    if (strength <= 0.001 || mood == 1) discard_fragment();
 
     const float R0 = 1.000;
     const float R1 = 1.072;
     const float HR = 0.0165;
     const float HM = 0.0062;
-    // Calibrated Earth Rayleigh (lambda^-4 ratio) & Mie scattering for normalized R0=1.0 shell
-    const float3 betaR = float3(0.98, 2.28, 5.60);
+    float3 betaR = float3(0.98, 2.28, 5.60);
+    if (mood == 2 || mood == 8) {
+        betaR = float3(4.80, 1.65, 0.65); // Hadean / Red Giant warm crimson-amber atmosphere
+    } else if (mood == 3) {
+        betaR = float3(2.80, 2.35, 1.45); // Archean golden-methane atmosphere
+    } else if (mood == 7) {
+        betaR = float3(2.10, 2.50, 3.80); // Future hazy warm sky
+    }
     const float3 betaM = float3(0.68);
 
     float3 ro = u.cameraPos.xyz;
@@ -486,11 +566,9 @@ fragment float4 atmoFrag(AtmoOut in [[stage_in]], constant Uniforms& u [[buffer(
         optR += dR;
         optM += dM;
 
-        // Soft planetary umbra check along sun ray
         float2 shHit = raySphere(pos, L, R0 * 0.992);
         float umbra = (shHit.x > 0.0 && shHit.x < shHit.y) ? 0.08 : 1.0;
 
-        // Sun transmittance optical depth
         float2 sunHit = raySphere(pos, L, R1);
         float sds = max(0.0, sunHit.y) / float(SUN_STEPS);
         float sOptR = 0.0, sOptM = 0.0;
@@ -516,20 +594,17 @@ fragment float4 atmoFrag(AtmoOut in [[stage_in]], constant Uniforms& u [[buffer(
     float lum = max(col.r, max(col.g, col.b));
     float alphaBase;
     if (hitsGround) {
-        // Subtle crisp aerial perspective near the limb only
         float3 surfPos = ro + rd * hitPlanet.x;
         float ndotv = max(dot(normalize(surfPos), -rd), 0.0);
         alphaBase = pow(1.0 - ndotv, 2.8) * clamp(lum * 1.35, 0.0, 0.42);
     } else {
-        // Smooth radial falloff to zero before the outer atmosphere shell edge (eliminates hard rim in light mode!)
         float tClosest = max(0.0, -dot(ro, rd));
         float rClosest = length(ro + rd * tClosest);
         float radialFade = pow(clamp((R1 - rClosest) / (R1 - R0), 0.0, 1.0), 1.85);
         alphaBase = clamp(lum * 1.35, 0.0, 1.0) * radialFade * mix(0.58, 1.0, u.params.w);
     }
 
-    // In light mode, gently deepen cerulean sky tone so the halo reads cleanly on white porcelain
-    float3 lightHaloCol = mix(col, float3(0.32, 0.72, 0.98), 0.32);
+    float3 lightHaloCol = mix(col, (mood == 2 || mood == 8) ? float3(0.95, 0.46, 0.22) : float3(0.32, 0.72, 0.98), 0.30);
     float3 finalCol = mix(lightHaloCol, col * 1.18, u.params.w);
 
     return float4(finalCol, clamp(alphaBase * strength, 0.0, 0.94));
@@ -591,7 +666,7 @@ fragment float4 dotFrag(DotOut in [[stage_in]], float2 pc [[point_coord]]) {
 
 struct FlagOut {
     float4 position [[position]];
-    float2 localUV; // 0..1 across 64x72 flag canvas
+    float2 localUV;
     float2 uvOrigin;
     float2 uvSize;
     float  vis;
@@ -608,7 +683,6 @@ vertex FlagOut flagVert(uint vid [[vertex_id]],
     float vis = smoothstep(0.06, 0.14, dot(n, toCam));
 
     float4 clip = u.viewProj * wp;
-    // Quad corners (0..1 x 0..1) anchored at flagpole base (6/64, 4/72 from bottom-left)
     float2 corners[6] = {
         float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
         float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)
@@ -624,7 +698,7 @@ vertex FlagOut flagVert(uint vid [[vertex_id]],
     FlagOut out;
     out.position = clip;
     out.position.xy += offsetNDC * clip.w;
-    out.localUV = float2(c.x, 1.0 - c.y); // top-left origin
+    out.localUV = float2(c.x, 1.0 - c.y);
     out.uvOrigin = inst.uvOrigin;
     out.uvSize = inst.uvSize;
     out.vis = vis;
@@ -635,11 +709,8 @@ fragment float4 flagFrag(FlagOut in [[stage_in]], texture2d<float> flagAtlas [[t
     if (in.vis < 0.01) discard_fragment();
     float2 p = in.localUV * float2(64.0, 72.0);
 
-    // Flagpole: rect (4..8, 6..70) + round base cap at (6, 68) r=4
     bool inPole = (p.x >= 4.0 && p.x <= 8.0 && p.y >= 6.0 && p.y <= 70.0) || (length(p - float2(6.0, 68.0)) <= 4.0);
-    // Flag frame border: (8..60, 5..45)
     bool inFrame = (p.x >= 8.0 && p.x <= 60.0 && p.y >= 5.0 && p.y <= 45.0);
-    // Inner flag image: (10..58, 7..43) -> 48x36
     bool inFlag = (p.x >= 10.0 && p.x <= 58.0 && p.y >= 7.0 && p.y <= 43.0);
 
     if (inFlag) {
@@ -649,7 +720,7 @@ fragment float4 flagFrag(FlagOut in [[stage_in]], texture2d<float> flagAtlas [[t
         return float4(tex.rgb, tex.a * in.vis);
     }
     if (inFrame || inPole) {
-        return float4(0.106, 0.165, 0.200, in.vis); // #1b2a33 dark enamel
+        return float4(0.106, 0.165, 0.200, in.vis);
     }
     discard_fragment();
 }

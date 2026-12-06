@@ -11,7 +11,7 @@ RES_DIR="$CONTENTS/Resources"
 DATA_DIR="$RES_DIR/Data"
 MODCACHE="/tmp/grid-globe-swift-modcache"
 
-mkdir -p "$MACOS_DIR" "$DATA_DIR/drift" "$DATA_DIR/maps" "$MODCACHE"
+mkdir -p "$MACOS_DIR" "$DATA_DIR/drift" "$DATA_DIR/maps" "$DATA_DIR/EraPlates" "$MODCACHE"
 
 echo "1/5 Extracting present-day globe grid data..."
 python3 - "$REPO_ROOT/globe/index.html" "$DATA_DIR/globe_data.json" <<'PY'
@@ -30,12 +30,15 @@ out = {
 json.dump(out, open(sys.argv[2], 'w', encoding='utf-8'), separators=(',', ':'))
 PY
 
-echo "2/5 Copying shared scientific datasets & Metal shaders..."
+echo "2/5 Copying shared scientific datasets, Era Plates & Metal shaders..."
 cp "$REPO_ROOT/drift/frames.json" "$DATA_DIR/drift/"
 cp "$REPO_ROOT/drift/capitals.json" "$DATA_DIR/drift/"
 cp "$REPO_ROOT/drift/borders.json" "$DATA_DIR/drift/"
 cp "$REPO_ROOT/drift/flags.png" "$DATA_DIR/drift/"
 cp "$REPO_ROOT/maps/"*.png "$REPO_ROOT/maps/"*.svg "$DATA_DIR/maps/"
+if [ -d "$SCRIPT_DIR/Resources/EraPlates" ]; then
+    cp "$SCRIPT_DIR/Resources/EraPlates/"* "$DATA_DIR/EraPlates/"
+fi
 cp "$SCRIPT_DIR/Sources/Shaders.metal" "$RES_DIR/Shaders.metal"
 cp "$SCRIPT_DIR/Resources/Info.plist" "$CONTENTS/Info.plist"
 
@@ -50,19 +53,11 @@ done
 python3 - "$ICONSET" "$RES_DIR/AppIcon.icns" <<'PY'
 import sys, struct, os
 src_dir, out_icns = sys.argv[1], sys.argv[2]
-# Standard Apple PNG-backed ICNS 4CC chunks
 chunks = [
-    (b'icp4', 'icon_16.png'),
-    (b'icp5', 'icon_32.png'),
-    (b'icp6', 'icon_64.png'),
-    (b'ic07', 'icon_128.png'),
-    (b'ic08', 'icon_256.png'),
-    (b'ic09', 'icon_512.png'),
-    (b'ic10', 'icon_1024.png'),
-    (b'ic11', 'icon_32.png'),   # 16x16@2x
-    (b'ic12', 'icon_64.png'),   # 32x32@2x
-    (b'ic13', 'icon_256.png'),  # 128x128@2x
-    (b'ic14', 'icon_512.png'),  # 256x256@2x
+    (b'icp4', 'icon_16.png'), (b'icp5', 'icon_32.png'), (b'icp6', 'icon_64.png'),
+    (b'ic07', 'icon_128.png'), (b'ic08', 'icon_256.png'), (b'ic09', 'icon_512.png'),
+    (b'ic10', 'icon_1024.png'), (b'ic11', 'icon_32.png'), (b'ic12', 'icon_64.png'),
+    (b'ic13', 'icon_256.png'), (b'ic14', 'icon_512.png'),
 ]
 body = bytearray()
 for code, fname in chunks:
@@ -70,9 +65,8 @@ for code, fname in chunks:
     body += code + struct.pack('>I', len(data) + 8) + data
 with open(out_icns, 'wb') as f:
     f.write(b'icns' + struct.pack('>I', len(body) + 8) + body)
-print('Wrote ICNS:', out_icns, len(body) + 8, 'bytes')
 PY
-rm -rf "$ICONSET"
+rm -rf "$ICONSET" "$BUILD_DIR/icon1024.png"
 
 echo "4/5 Compiling native Apple Silicon SwiftUI + Metal binary..."
 SDK_PATH="$(xcrun --show-sdk-path)"
@@ -88,11 +82,14 @@ swiftc \
     -framework QuartzCore \
     -framework UniformTypeIdentifiers \
     "$SCRIPT_DIR/Sources/Localization.swift" \
+    "$SCRIPT_DIR/Sources/CosmicTimelineData.swift" \
     "$SCRIPT_DIR/Sources/DataModels.swift" \
     "$SCRIPT_DIR/Sources/AppState.swift" \
     "$SCRIPT_DIR/Sources/MetalGlobeRenderer.swift" \
     "$SCRIPT_DIR/Sources/MetalGlobeView.swift" \
     "$SCRIPT_DIR/Sources/TimeColumnView.swift" \
+    "$SCRIPT_DIR/Sources/CosmicTimelineView.swift" \
+    "$SCRIPT_DIR/Sources/EraFaunaView.swift" \
     "$SCRIPT_DIR/Sources/InspectorView.swift" \
     "$SCRIPT_DIR/Sources/MapsGalleryView.swift" \
     "$SCRIPT_DIR/Sources/ContentView.swift" \

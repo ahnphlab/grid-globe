@@ -14,6 +14,7 @@ struct UniformsGPU {
     var params: SIMD4<Float>
     var params2: SIMD4<Float>
     var viewport: SIMD4<Float>
+    var cosmic: SIMD4<Float> // x=moodId, y=moodIntensity, z=cosmicTimeGa, w=centerOffsetNDC
 }
 
 struct SphereVertexGPU {
@@ -44,7 +45,6 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     let state: AppState
     weak var mtkView: MTKView?
 
-    // Pipelines
     private var skyPipeline: MTLRenderPipelineState!
     private var globePipeline: MTLRenderPipelineState!
     private var cloudPipeline: MTLRenderPipelineState!
@@ -53,12 +53,10 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var dotPipeline: MTLRenderPipelineState!
     private var flagPipeline: MTLRenderPipelineState!
 
-    // Depth states
     private var depthReadWrite: MTLDepthStencilState!
     private var depthReadOnly: MTLDepthStencilState!
     private var depthAlwaysNoWrite: MTLDepthStencilState!
 
-    // Static geometry
     private var sphereVB: MTLBuffer!
     private var sphereIB: MTLBuffer!
     private var sphereIndexCount: Int = 0
@@ -71,7 +69,6 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var globeCoast64VB: MTLBuffer!
     private var globeCoast64Count: Int = 0
 
-    // Dynamic geometry
     private var driftCoastVB: MTLBuffer!
     private var driftCoastVertexCount: Int = 0
     private var driftOutlineKey: Int = -1
@@ -83,7 +80,6 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var dotCacheT: Double = -1
     private var flagVB: MTLBuffer!
 
-    // Textures
     private var driftTexA: MTLTexture!
     private var driftTexB: MTLTexture!
     private var driftTexAIdx: Int = -1
@@ -98,20 +94,20 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     var velLon: Double = 0.0
     var velLat: Double = 0.0
     var zoomRatio: Double = 1.0
-    var fitDist: Double = 4.35
-    var dist: Double = 4.35
+    var fitDist: Double = 4.55
+    var dist: Double = 4.55
     var isDragging: Bool = false
     private var targetLon: Double?
     private var targetLat: Double?
+    // Smooth horizontal optical centering offset in NDC (-1..+1)
+    private var currentOffsetNDC: Float = 0.0
 
-    // Timing
     private var lastFrameTime: CFTimeInterval = CACurrentMediaTime()
     private var cloudTime: Double = 12.0
     private var animTime: Double = 0.0
     private var dirty: Bool = true
     var isDarkAppearance: Bool = false
 
-    // Sun direction: warm upper-left museum daylight with delicate twilight limb
     private let sunDirWorld = simd_normalize(SIMD3<Float>(-0.56, 0.37, 0.74))
     private let fovYRad: Float = Float(30.0 * Double.pi / 180.0)
 
@@ -134,9 +130,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         state.renderer = self
     }
 
-    func markDirty() {
-        dirty = true
-    }
+    func markDirty() { dirty = true }
 
     func flyTo(lon: Double, lat: Double) {
         let diff = ((lon - lonDeg).truncatingRemainder(dividingBy: 360.0) + 540.0).truncatingRemainder(dividingBy: 360.0) - 180.0
@@ -160,16 +154,20 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     func resetZoomOrZoomIn() {
-        if zoomRatio < 0.72 {
-            zoomRatio = 1.0
-        } else {
-            zoomRatio = 0.56
-        }
+        zoomRatio = (zoomRatio < 0.72) ? 1.0 : 0.56
         dist = max(1.35, min(fitDist * 1.6, fitDist * zoomRatio))
         markDirty()
     }
 
-    // MARK: - Pipeline setup
+    /// Computes desired NDC X shift so the globe sits dead-center in the open visual stage between left & right panels
+    private func targetOffsetNDC(viewWidthPt: CGFloat) -> Float {
+        guard viewWidthPt > 200 else { return 0.0 }
+        let leftInset: CGFloat = (state.mode == .drift) ? 228.0 : 0.0
+        let rightInset: CGFloat = (state.mode == .drift && state.showCosmicTimeline) ? 386.0 : 0.0
+        let openCenter = leftInset + (viewWidthPt - leftInset - rightInset) * 0.5
+        let shiftPt = openCenter - viewWidthPt * 0.5
+        return Float(shiftPt * 2.0 / viewWidthPt)
+    }
 
     private func buildPipelines() throws {
         guard let url = Bundle.main.url(forResource: "Shaders", withExtension: "metal") else {
@@ -199,31 +197,18 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             return try device.makeRenderPipelineState(descriptor: d)
         }
 
-        // Sphere vertex descriptor
         let svd = MTLVertexDescriptor()
-        svd.attributes[0].format = .float3
-        svd.attributes[0].offset = 0
-        svd.attributes[0].bufferIndex = 0
-        svd.attributes[1].format = .float2
-        svd.attributes[1].offset = MemoryLayout<SphereVertexGPU>.offset(of: \.uv)!
-        svd.attributes[1].bufferIndex = 0
+        svd.attributes[0].format = .float3; svd.attributes[0].offset = 0; svd.attributes[0].bufferIndex = 0
+        svd.attributes[1].format = .float2; svd.attributes[1].offset = MemoryLayout<SphereVertexGPU>.offset(of: \.uv)!; svd.attributes[1].bufferIndex = 0
         svd.layouts[0].stride = MemoryLayout<SphereVertexGPU>.stride
 
-        // Line vertex descriptor
         let lvd = MTLVertexDescriptor()
-        lvd.attributes[0].format = .float3
-        lvd.attributes[0].offset = 0
-        lvd.attributes[0].bufferIndex = 0
+        lvd.attributes[0].format = .float3; lvd.attributes[0].offset = 0; lvd.attributes[0].bufferIndex = 0
         lvd.layouts[0].stride = MemoryLayout<LineVertexGPU>.stride
 
-        // Dot vertex descriptor
         let dvd = MTLVertexDescriptor()
-        dvd.attributes[0].format = .float3
-        dvd.attributes[0].offset = 0
-        dvd.attributes[0].bufferIndex = 0
-        dvd.attributes[1].format = .float
-        dvd.attributes[1].offset = MemoryLayout<DotVertexGPU>.offset(of: \.scale)!
-        dvd.attributes[1].bufferIndex = 0
+        dvd.attributes[0].format = .float3; dvd.attributes[0].offset = 0; dvd.attributes[0].bufferIndex = 0
+        dvd.attributes[1].format = .float; dvd.attributes[1].offset = MemoryLayout<DotVertexGPU>.offset(of: \.scale)!; dvd.attributes[1].bufferIndex = 0
         dvd.layouts[0].stride = MemoryLayout<DotVertexGPU>.stride
 
         skyPipeline   = try makePipe(vert: "skyVert",   frag: "skyFrag",   vd: nil, blend: false)
@@ -236,36 +221,24 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     private func buildDepthStates() {
-        let rw = MTLDepthStencilDescriptor()
-        rw.depthCompareFunction = .less
-        rw.isDepthWriteEnabled = true
+        let rw = MTLDepthStencilDescriptor(); rw.depthCompareFunction = .less; rw.isDepthWriteEnabled = true
         depthReadWrite = device.makeDepthStencilState(descriptor: rw)
-
-        let ro = MTLDepthStencilDescriptor()
-        ro.depthCompareFunction = .lessEqual
-        ro.isDepthWriteEnabled = false
+        let ro = MTLDepthStencilDescriptor(); ro.depthCompareFunction = .lessEqual; ro.isDepthWriteEnabled = false
         depthReadOnly = device.makeDepthStencilState(descriptor: ro)
-
-        let aw = MTLDepthStencilDescriptor()
-        aw.depthCompareFunction = .always
-        aw.isDepthWriteEnabled = false
+        let aw = MTLDepthStencilDescriptor(); aw.depthCompareFunction = .always; aw.isDepthWriteEnabled = false
         depthAlwaysNoWrite = device.makeDepthStencilState(descriptor: aw)
     }
 
     private func buildStaticGeometry() {
-        // High-res sphere mesh (128 x 96)
         let segLon = 128, segLat = 96
         var verts: [SphereVertexGPU] = []
         verts.reserveCapacity((segLon + 1) * (segLat + 1))
         for j in 0...segLat {
-            let v = Float(j) / Float(segLat)
-            let lat = (0.5 - v) * Float.pi
+            let v = Float(j) / Float(segLat), lat = (0.5 - v) * Float.pi
             let cl = cos(lat), sl = sin(lat)
             for i in 0...segLon {
-                let u = Float(i) / Float(segLon)
-                let lon = (u - 0.5) * 2.0 * Float.pi
-                let pos = SIMD3<Float>(cl * sin(lon), sl, cl * cos(lon))
-                verts.append(SphereVertexGPU(position: pos, uv: SIMD2<Float>(u, v)))
+                let u = Float(i) / Float(segLon), lon = (u - 0.5) * 2.0 * Float.pi
+                verts.append(SphereVertexGPU(position: SIMD3<Float>(cl * sin(lon), sl, cl * cos(lon)), uv: SIMD2<Float>(u, v)))
             }
         }
         var indices: [UInt32] = []
@@ -273,11 +246,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let row = segLon + 1
         for j in 0..<segLat {
             for i in 0..<segLon {
-                let i00 = UInt32(j * row + i)
-                let i10 = i00 + 1
-                let i01 = UInt32((j + 1) * row + i)
-                let i11 = i01 + 1
-                // Outward-facing CCW triangles
+                let i00 = UInt32(j * row + i), i10 = i00 + 1, i01 = UInt32((j + 1) * row + i), i11 = i01 + 1
                 indices.append(contentsOf: [i00, i01, i11, i00, i11, i10])
             }
         }
@@ -285,7 +254,6 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         sphereVB = device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<SphereVertexGPU>.stride, options: .storageModeShared)
         sphereIB = device.makeBuffer(bytes: indices, length: indices.count * MemoryLayout<UInt32>.stride, options: .storageModeShared)
 
-        // Graticule every 15 deg
         var grat: [LineVertexGPU] = []
         for la in stride(from: -75.0, through: 75.0, by: 15.0) {
             for lo in stride(from: -180.0, to: 180.0, by: 2.0) {
@@ -302,7 +270,6 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         graticuleVertexCount = grat.count
         graticuleVB = device.makeBuffer(bytes: grat, length: grat.count * MemoryLayout<LineVertexGPU>.stride, options: .storageModeShared)
 
-        // Present-day national borders
         var bord: [LineVertexGPU] = []
         for line in state.dataset.borders {
             guard line.count >= 2 else { continue }
@@ -314,15 +281,12 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         bordersVertexCount = bord.count
         bordersVB = device.makeBuffer(bytes: bord, length: max(16, bord.count * MemoryLayout<LineVertexGPU>.stride), options: .storageModeShared)
 
-        // Present-day globe stepped coastlines (c128 & c64)
         (globeCoast128VB, globeCoast128Count) = buildPresentCoastBuffer(segs: state.dataset.globeSegs128)
         (globeCoast64VB, globeCoast64Count) = buildPresentCoastBuffer(segs: state.dataset.globeSegs64)
 
-        // Dynamic drift coastline buffer (max capacity 256*128*4 vertices)
         let maxCoastVerts = state.dataset.driftW * state.dataset.driftH * 4
         driftCoastVB = device.makeBuffer(length: maxCoastVerts * MemoryLayout<LineVertexGPU>.stride, options: .storageModeShared)
 
-        // Capital dots & planted flags dynamic buffers
         let capCount = state.dataset.capitals.count
         dotPositionsCache = [SIMD3<Float>](repeating: .zero, count: capCount)
         dotVB = device.makeBuffer(length: max(1, capCount) * MemoryLayout<DotVertexGPU>.stride, options: .storageModeShared)
@@ -357,8 +321,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private func buildTextures() {
         func makeR8(width: Int, height: Int) -> MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
-            d.usage = [.shaderRead]
-            d.storageMode = .shared
+            d.usage = [.shaderRead]; d.storageMode = .shared
             return device.makeTexture(descriptor: d)!
         }
         driftTexA = makeR8(width: state.dataset.driftW, height: state.dataset.driftH)
@@ -371,7 +334,6 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         globeTex64.replace(region: MTLRegionMake2D(0, 0, state.dataset.globeW, state.dataset.globeH),
                            mipmapLevel: 0, withBytes: state.dataset.globeMask64, bytesPerRow: state.dataset.globeW)
 
-        // Flags sprite atlas (768x468 rgba8Unorm)
         let cg = state.dataset.flagsCGImage
         let w = cg.width, h = cg.height
         var rgba = [UInt8](repeating: 0, count: w * h * 4)
@@ -384,19 +346,15 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
         let fd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
-        fd.usage = [.shaderRead]
-        fd.storageMode = .shared
+        fd.usage = [.shaderRead]; fd.storageMode = .shared
         flagsTexture = device.makeTexture(descriptor: fd)!
         flagsTexture.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: rgba, bytesPerRow: w * 4)
     }
-
-    // MARK: - Dynamic updates
 
     private func syncDriftFrames(t: Double) {
         let a = max(0, min(state.dataset.maxT, Int(floor(t))))
         let b = min(state.dataset.maxT, a + 1)
         let W = state.dataset.driftW, H = state.dataset.driftH
-
         if a != driftTexAIdx {
             let bytes = state.dataset.driftMask(frame: a)
             driftTexA.replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: bytes, bytesPerRow: W)
@@ -407,7 +365,6 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             driftTexB.replace(region: MTLRegionMake2D(0, 0, W, H), mipmapLevel: 0, withBytes: bytes, bytesPerRow: W)
             driftTexBIdx = b
         }
-
         let w = min(1.0, t / 2.0)
         let o = max(0, min(state.dataset.maxT, Int(t.rounded())))
         let lim: UInt8 = w < 0.5 ? 200 : 64
@@ -426,7 +383,6 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let gx: (Int) -> Double = { Double($0) / Double(W) * 360.0 - 180.0 }
         let gy: (Int) -> Double = { 90.0 - Double($0) / Double(H) * 180.0 }
         let R: Float = 1.0015
-
         for y in 0..<H {
             for x in 0..<W {
                 let v = m[y * W + x] >= lim
@@ -445,11 +401,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     func rebuildPlantedTracks() {
-        guard !state.plantedCapitals.isEmpty else {
-            trackVB = nil
-            trackVertexCount = 0
-            return
-        }
+        guard !state.plantedCapitals.isEmpty else { trackVB = nil; trackVertexCount = 0; return }
         var pts: [LineVertexGPU] = []
         let cmax = state.dataset.capMaxT
         pts.reserveCapacity(state.plantedCapitals.count * cmax * 2)
@@ -476,47 +428,38 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 let ll = state.dataset.capitalLatLon(index: i, at: t)
                 dotPositionsCache[i] = sphericalXYZ(lonDeg: ll.lon, latDeg: ll.lat, radius: 1.004)
             }
-            let sc: Float = (i == hov) ? 1.55 : 1.0
-            ptr[i] = DotVertexGPU(position: dotPositionsCache[i], scale: sc)
+            ptr[i] = DotVertexGPU(position: dotPositionsCache[i], scale: (i == hov) ? 1.55 : 1.0)
         }
-        if needsPos {
-            dotCacheMode = state.mode
-            dotCacheT = t
-        }
+        if needsPos { dotCacheMode = state.mode; dotCacheT = t }
 
-        // Planted flag instances (drift mode)
         if state.mode == .drift && !state.plantedCapitals.isEmpty {
             let fptr = flagVB.contents().bindMemory(to: FlagInstanceGPU.self, capacity: caps.count)
             let cols = 16, fw: Float = 48.0 / 768.0, fh: Float = 36.0 / 468.0
             for (k, i) in state.plantedCapitals.enumerated() {
-                let u0 = Float(i % cols) * fw
-                let v0 = Float(i / cols) * fh
-                let sc: Float = (i == hov) ? 1.24 : 1.0
-                fptr[k] = FlagInstanceGPU(position: dotPositionsCache[i], scale: sc,
-                                          uvOrigin: SIMD2<Float>(u0, v0), uvSize: SIMD2<Float>(fw, fh))
+                fptr[k] = FlagInstanceGPU(position: dotPositionsCache[i], scale: (i == hov) ? 1.24 : 1.0,
+                                          uvOrigin: SIMD2<Float>(Float(i % cols) * fw, Float(i / cols) * fh),
+                                          uvSize: SIMD2<Float>(fw, fh))
             }
         }
     }
 
-    // MARK: - Matrices & Picking
-
     private func modelMatrix() -> simd_float4x4 {
-        let rx = Float(latDeg * .pi / 180.0)
-        let ry = Float(-lonDeg * .pi / 180.0)
-        return rotationX(rx) * rotationY(ry)
+        rotationX(Float(latDeg * .pi / 180.0)) * rotationY(Float(-lonDeg * .pi / 180.0))
     }
 
-    private func viewProjMatrix(aspect: Float) -> simd_float4x4 {
-        let proj = perspectiveRH(fovY: fovYRad, aspect: aspect, near: 0.1, far: 100.0)
+    private func viewProjMatrix(aspect: Float, offsetNDC: Float) -> simd_float4x4 {
+        var proj = perspectiveRH(fovY: fovYRad, aspect: aspect, near: 0.1, far: 100.0)
+        // Asymmetric frustum horizontal shift in NDC (columns[2].x is negated because z_clip = -z_eye)
+        proj.columns.2.x = -offsetNDC
         let view = translationMatrix(SIMD3<Float>(0, 0, Float(-dist)))
         return proj * view
     }
 
     func pickCapital(at viewPt: CGPoint, in viewSize: CGSize) -> Int? {
-        guard state.showCapitals, viewSize.width > 0, viewSize.height > 0 else { return nil }
+        guard state.showCapitals, state.isVerifiedPlateRange, viewSize.width > 0, viewSize.height > 0 else { return nil }
         let aspect = Float(viewSize.width / viewSize.height)
         let model = modelMatrix()
-        let vp = viewProjMatrix(aspect: aspect)
+        let vp = viewProjMatrix(aspect: aspect, offsetNDC: currentOffsetNDC)
         let cam = SIMD3<Float>(0, 0, Float(dist))
         let mx = Float(viewPt.x), my = Float(viewPt.y)
         let w = Float(viewSize.width), h = Float(viewSize.height)
@@ -537,18 +480,13 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             guard clip.w > 0 else { continue }
             let ndc = clip.xyz / clip.w
             let sx = (ndc.x * 0.5 + 0.5) * w
-            let sy = (0.5 - ndc.y * 0.5) * h // top-left SwiftUI coords
+            let sy = (0.5 - ndc.y * 0.5) * h
 
             var d2 = (sx - mx) * (sx - mx) + (sy - my) * (sy - my)
             if state.mode == .drift && plantedSet.contains(i) {
-                if mx >= sx - 6 && mx <= sx + fw && my >= sy - fh - 4 && my <= sy + 6 {
-                    d2 = min(d2, 4.0)
-                }
+                if mx >= sx - 6 && mx <= sx + fw && my >= sy - fh - 4 && my <= sy + 6 { d2 = min(d2, 4.0) }
             }
-            if d2 < bestDistSq {
-                bestDistSq = d2
-                best = i
-            }
+            if d2 < bestDistSq { bestDistSq = d2; best = i }
         }
         return best
     }
@@ -556,21 +494,19 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     func surfaceCoord(at viewPt: CGPoint, in viewSize: CGSize) -> (lat: Double, lon: Double, cx: Int, cy: Int)? {
         guard viewSize.width > 0, viewSize.height > 0 else { return nil }
         let aspect = Float(viewSize.width / viewSize.height)
-        let ndcX = Float(viewPt.x / viewSize.width) * 2.0 - 1.0
+        let ndcX = Float(viewPt.x / viewSize.width) * 2.0 - 1.0 - currentOffsetNDC
         let ndcY = 1.0 - Float(viewPt.y / viewSize.height) * 2.0
         let tanHalf = tan(fovYRad * 0.5)
         let rd = simd_normalize(SIMD3<Float>(ndcX * aspect * tanHalf, ndcY * tanHalf, -1.0))
         let ro = SIMD3<Float>(0, 0, Float(dist))
 
-        let b = simd_dot(ro, rd)
-        let c = simd_dot(ro, ro) - 1.0
+        let b = simd_dot(ro, rd), c = simd_dot(ro, ro) - 1.0
         let disc = b * b - c
         guard disc >= 0 else { return nil }
         let t = -b - sqrt(disc)
         guard t > 0 else { return nil }
         let wp = ro + rd * t
-        let invModel = modelMatrix().transpose
-        let lp = simd_normalize((invModel * SIMD4<Float>(wp, 0.0)).xyz)
+        let lp = simd_normalize((modelMatrix().transpose * SIMD4<Float>(wp, 0.0)).xyz)
         let lat = Double(asin(max(-1.0, min(1.0, lp.y)))) * 180.0 / .pi
         let lon = Double(atan2(lp.x, lp.z)) * 180.0 / .pi
         let cx = max(0, min(state.dataset.globeW - 1, Int((lon + 180.0) / 360.0 * Double(state.dataset.globeW))))
@@ -578,12 +514,13 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         return (lat, lon, cx, cy)
     }
 
-    // MARK: - MTKViewDelegate
-
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
-        let aspect = Double(size.width / size.height)
-        fitDist = 1.24 / sin(15.0 * .pi / 180.0) / min(1.0, aspect)
+        let scale = max(1.0, view.window?.backingScaleFactor ?? 2.0)
+        let wPt = size.width / scale, hPt = size.height / scale
+        let openW = (state.mode == .drift && state.showCosmicTimeline) ? max(300.0, wPt - 614.0) : wPt
+        let effectiveAspect = Double(min(openW, wPt) / max(1.0, hPt))
+        fitDist = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, effectiveAspect)
         dist = max(1.35, min(fitDist * 1.6, fitDist * zoomRatio))
         markDirty()
     }
@@ -593,50 +530,56 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let dt = min(0.05, max(0.0, now - lastFrameTime))
         lastFrameTime = now
 
-        // Update appearance
         let eff = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
         isDarkAppearance = (eff == .darkAqua)
 
-        // Advance clouds smoothly even when geological time is paused!
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if !reduceMotion {
             animTime += dt
-            if state.cloudPreset != .off {
-                cloudTime += dt * 0.85
-            }
+            if state.cloudPreset != .off { cloudTime += dt * 0.85 }
         }
 
-        // Advance drift geological time
-        if state.mode == .drift && state.playing {
+        // Smooth optical horizontal centering
+        let desiredOff = targetOffsetNDC(viewWidthPt: view.bounds.width)
+        currentOffsetNDC += (desiredOff - currentOffsetNDC) * Float(min(1.0, dt * 9.0))
+
+        // Adjust fit distance smoothly when right panel opens/closes
+        let wPt = view.bounds.width, hPt = max(1.0, view.bounds.height)
+        let openW = (state.mode == .drift && state.showCosmicTimeline) ? max(300.0, wPt - 614.0) : wPt
+        let desiredFit = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, Double(openW / hPt))
+        fitDist += (desiredFit - fitDist) * min(1.0, dt * 8.0)
+        dist = max(1.35, min(fitDist * 1.6, fitDist * zoomRatio))
+
+        if state.mode == .drift && state.playing && state.isVerifiedPlateRange {
             let nextT = state.timeMa - 15.0 * state.speed * dt
             if nextT <= 0.0 {
                 state.timeMa = 0.0
+                state.cosmicTimeGa = 0.0
                 state.playing = false
             } else {
                 state.timeMa = nextT
+                state.cosmicTimeGa = -nextT / 1000.0
             }
         }
 
-        // Camera fly-to or inertia / auto-rotate
         if let tl = targetLon, let tla = targetLat {
             lonDeg += (tl - lonDeg) * min(1.0, dt * 6.5)
             latDeg += (tla - latDeg) * min(1.0, dt * 6.5)
             if abs(tl - lonDeg) < 0.06 && abs(tla - latDeg) < 0.06 {
-                lonDeg = tl; latDeg = tla
-                targetLon = nil; targetLat = nil
+                lonDeg = tl; latDeg = tla; targetLon = nil; targetLat = nil
             }
         } else if !isDragging {
             if abs(velLon) > 0.002 || abs(velLat) > 0.002 {
                 lonDeg += velLon
                 latDeg = max(-89.5, min(89.5, latDeg + velLat))
                 let damp = pow(0.92, dt * 60.0)
-                velLon *= damp
-                velLat *= damp
+                velLon *= damp; velLat *= damp
             } else {
                 velLon = 0; velLat = 0
             }
-            if state.autoRotate && state.hoveredCapital == nil && abs(velLon) < 0.02 && !reduceMotion {
-                lonDeg += dt * 7.2
+            let cosmicSlowSpin = (state.mode == .drift && !state.isVerifiedPlateRange && !reduceMotion)
+            if ((state.autoRotate && state.hoveredCapital == nil && abs(velLon) < 0.02) || cosmicSlowSpin) && !reduceMotion {
+                lonDeg += dt * (cosmicSlowSpin ? 4.5 : 7.2)
             }
         }
 
@@ -646,8 +589,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
         let size = view.drawableSize
         let scale = Float(view.window?.backingScaleFactor ?? 2.0)
-        encodeScene(commandBuffer: cmd, rpd: rpd, drawableSize: size, scale: scale)
-
+        encodeScene(commandBuffer: cmd, rpd: rpd, drawableSize: size, scale: scale, offsetNDC: currentOffsetNDC)
         cmd.present(drawable)
         cmd.commit()
         dirty = false
@@ -656,22 +598,23 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private func encodeScene(commandBuffer: MTLCommandBuffer,
                              rpd: MTLRenderPassDescriptor,
                              drawableSize: CGSize,
-                             scale: Float) {
+                             scale: Float,
+                             offsetNDC: Float) {
         let w = Float(drawableSize.width), h = Float(drawableSize.height)
         guard w > 0, h > 0 else { return }
         let aspect = w / h
 
         let isDrift = (state.mode == .drift)
+        let mood = state.cosmicMood
+        let verified = (mood == .verifiedPlate)
         let activeT = isDrift ? state.timeMa : 0.0
-        if isDrift {
-            syncDriftFrames(t: activeT)
-        }
-        syncCapitalBuffers(t: activeT)
+        if isDrift && verified { syncDriftFrames(t: activeT) }
+        if verified { syncCapitalBuffers(t: activeT) }
 
         let model = modelMatrix()
-        let vp = viewProjMatrix(aspect: aspect)
-        let fFrac: Float = isDrift ? Float(activeT - floor(activeT)) : 0.0
-        let cw: Float = isDrift ? Float(min(1.0, activeT / 2.0)) : 0.0
+        let vp = viewProjMatrix(aspect: aspect, offsetNDC: offsetNDC)
+        let fFrac: Float = (isDrift && verified) ? Float(activeT - floor(activeT)) : 0.0
+        let cw: Float = (isDrift && verified) ? Float(min(1.0, activeT / 2.0)) : 0.0
 
         var uniforms = UniformsGPU(
             mvp: vp * model,
@@ -682,83 +625,87 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             sunDir: SIMD4<Float>(sunDirWorld, Float(cloudTime)),
             params: SIMD4<Float>(fFrac, cw, state.cloudPreset.coverage, isDarkAppearance ? 1.0 : 0.0),
             params2: SIMD4<Float>(state.atmosphereOn ? 1.0 : 0.0, aspect, tan(fovYRad * 0.5), Float(animTime)),
-            viewport: SIMD4<Float>(w, h, (isDrift ? 10.5 : 11.5) * scale, 42.0 * scale)
+            viewport: SIMD4<Float>(w, h, (isDrift ? 10.5 : 11.5) * scale, 42.0 * scale),
+            cosmic: SIMD4<Float>(Float(mood.rawValue), 1.0, Float(state.cosmicTimeGa), offsetNDC)
         )
 
         guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: rpd) else { return }
         enc.setFrontFacing(.counterClockwise)
 
-        // 1. Sky / Museum Gallery Backdrop
+        // 1. Sky / Nebula / Red Giant Backdrop
         enc.setRenderPipelineState(skyPipeline)
         enc.setDepthStencilState(depthAlwaysNoWrite)
         enc.setCullMode(.none)
         enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
-        // 2. Stepped-Grid Globe Surface
-        enc.setRenderPipelineState(globePipeline)
-        enc.setDepthStencilState(depthReadWrite)
-        enc.setCullMode(.back)
-        enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
-        enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
-        enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
-        if isDrift {
-            enc.setFragmentTexture(driftTexA, index: 0)
-            enc.setFragmentTexture(driftTexB, index: 1)
-        } else {
-            let tex = (state.globeResolution == .deg28) ? globeTex128! : globeTex64!
-            enc.setFragmentTexture(tex, index: 0)
-            enc.setFragmentTexture(tex, index: 1)
-        }
-        enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
-
-        // 3. Vector overlays (graticule, coastlines, borders, drift tracks)
-        enc.setRenderPipelineState(linePipeline)
-        enc.setDepthStencilState(depthReadOnly)
-        enc.setCullMode(.none)
-        enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
-
-        if state.showGraticule && graticuleVertexCount > 0 {
-            var c = SIMD4<Float>(1.0, 1.0, 1.0, 0.52)
-            enc.setVertexBuffer(graticuleVB, offset: 0, index: 0)
-            enc.setFragmentBytes(&c, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: graticuleVertexCount)
+        // 2. Globe Surface (skipped in pre-Earth cosmic nebula era)
+        if mood != .preEarthCosmic {
+            enc.setRenderPipelineState(globePipeline)
+            enc.setDepthStencilState(depthReadWrite)
+            enc.setCullMode(.back)
+            enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
+            enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
+            if isDrift {
+                enc.setFragmentTexture(driftTexA, index: 0)
+                enc.setFragmentTexture(driftTexB, index: 1)
+            } else {
+                let tex = (state.globeResolution == .deg28) ? globeTex128! : globeTex64!
+                enc.setFragmentTexture(tex, index: 0)
+                enc.setFragmentTexture(tex, index: 1)
+            }
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // Stepped coastline
-        var coastCol = SIMD4<Float>(0.106, 0.165, 0.200, 1.0) // #1b2a33
-        if isDrift && driftCoastVertexCount > 0 {
-            enc.setVertexBuffer(driftCoastVB, offset: 0, index: 0)
-            enc.setFragmentBytes(&coastCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: driftCoastVertexCount)
-        } else if !isDrift {
-            let vb = (state.globeResolution == .deg28) ? globeCoast128VB! : globeCoast64VB!
-            let vc = (state.globeResolution == .deg28) ? globeCoast128Count : globeCoast64Count
-            if vc > 0 {
-                enc.setVertexBuffer(vb, offset: 0, index: 0)
-                enc.setFragmentBytes(&coastCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-                enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: vc)
+        // 3. Vector overlays (only on verified plate range + graticule)
+        if mood != .preEarthCosmic {
+            enc.setRenderPipelineState(linePipeline)
+            enc.setDepthStencilState(depthReadOnly)
+            enc.setCullMode(.none)
+            enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+
+            if state.showGraticule && graticuleVertexCount > 0 {
+                var c = SIMD4<Float>(1.0, 1.0, 1.0, 0.52)
+                enc.setVertexBuffer(graticuleVB, offset: 0, index: 0)
+                enc.setFragmentBytes(&c, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: graticuleVertexCount)
+            }
+
+            if verified {
+                var coastCol = SIMD4<Float>(0.106, 0.165, 0.200, 1.0)
+                if isDrift && driftCoastVertexCount > 0 {
+                    enc.setVertexBuffer(driftCoastVB, offset: 0, index: 0)
+                    enc.setFragmentBytes(&coastCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                    enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: driftCoastVertexCount)
+                } else if !isDrift {
+                    let vb = (state.globeResolution == .deg28) ? globeCoast128VB! : globeCoast64VB!
+                    let vc = (state.globeResolution == .deg28) ? globeCoast128Count : globeCoast64Count
+                    if vc > 0 {
+                        enc.setVertexBuffer(vb, offset: 0, index: 0)
+                        enc.setFragmentBytes(&coastCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                        enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: vc)
+                    }
+                }
+
+                if isDrift && state.showCapitals && activeT < 1.0 && bordersVertexCount > 0 {
+                    var bCol = SIMD4<Float>(0.353, 0.290, 0.071, Float(0.85 * (1.0 - activeT)))
+                    enc.setVertexBuffer(bordersVB, offset: 0, index: 0)
+                    enc.setFragmentBytes(&bCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                    enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: bordersVertexCount)
+                }
+
+                if isDrift && state.showCapitals, let tvb = trackVB, trackVertexCount > 0 {
+                    var tCol = SIMD4<Float>(0.761, 0.094, 0.357, 0.92)
+                    enc.setVertexBuffer(tvb, offset: 0, index: 0)
+                    enc.setFragmentBytes(&tCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                    enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: trackVertexCount)
+                }
             }
         }
 
-        // Present-day national borders (fade in at 0..1 Ma)
-        if isDrift && state.showCapitals && activeT < 1.0 && bordersVertexCount > 0 {
-            var bCol = SIMD4<Float>(0.353, 0.290, 0.071, Float(0.85 * (1.0 - activeT)))
-            enc.setVertexBuffer(bordersVB, offset: 0, index: 0)
-            enc.setFragmentBytes(&bCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: bordersVertexCount)
-        }
-
-        // Planted capital drift tracks
-        if isDrift && state.showCapitals, let tvb = trackVB, trackVertexCount > 0 {
-            var tCol = SIMD4<Float>(0.761, 0.094, 0.357, 0.92)
-            enc.setVertexBuffer(tvb, offset: 0, index: 0)
-            enc.setFragmentBytes(&tCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-            enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: trackVertexCount)
-        }
-
-        // 4. Floating Volumetric-Lit Planetary Clouds (r = 1.016)
-        if state.cloudPreset != .off {
+        // 4. Floating Volumetric-Lit Planetary Clouds
+        if state.cloudPreset != .off && mood != .preEarthCosmic && mood != .redGiantMerger {
             enc.setRenderPipelineState(cloudPipeline)
             enc.setDepthStencilState(depthReadOnly)
             enc.setCullMode(.back)
@@ -768,8 +715,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // 5. Physical Rayleigh + Mie Atmospheric Scattering Shell (r = 1.072, back faces)
-        if state.atmosphereOn {
+        // 5. Physical Rayleigh + Mie Atmospheric Scattering Shell
+        if state.atmosphereOn && mood != .preEarthCosmic {
             enc.setRenderPipelineState(atmoPipeline)
             enc.setDepthStencilState(depthAlwaysNoWrite)
             enc.setCullMode(.front)
@@ -779,48 +726,36 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // 6. GPU Horizon-Culled SDF Capital Dots
-        if state.showCapitals {
+        // 6. Capital Dots & 7. Planted Flags (verified range only)
+        if verified && state.showCapitals {
             enc.setRenderPipelineState(dotPipeline)
             enc.setDepthStencilState(depthAlwaysNoWrite)
             enc.setCullMode(.none)
             enc.setVertexBuffer(dotVB, offset: 0, index: 0)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
             enc.drawPrimitives(type: .point, vertexStart: 0, vertexCount: state.dataset.capitals.count)
-        }
 
-        // 7. 3D Planted National Flag Billboards
-        if isDrift && state.showCapitals && !state.plantedCapitals.isEmpty {
-            enc.setRenderPipelineState(flagPipeline)
-            enc.setDepthStencilState(depthAlwaysNoWrite)
-            enc.setCullMode(.none)
-            enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
-            enc.setVertexBuffer(flagVB, offset: 0, index: 2)
-            enc.setFragmentTexture(flagsTexture, index: 0)
-            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: state.plantedCapitals.count)
+            if isDrift && !state.plantedCapitals.isEmpty {
+                enc.setRenderPipelineState(flagPipeline)
+                enc.setDepthStencilState(depthAlwaysNoWrite)
+                enc.setCullMode(.none)
+                enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+                enc.setVertexBuffer(flagVB, offset: 0, index: 2)
+                enc.setFragmentTexture(flagsTexture, index: 0)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: state.plantedCapitals.count)
+            }
         }
 
         enc.endEncoding()
     }
 
-    // MARK: - High-Resolution Offscreen PNG Export (4x MSAA)
-
     func renderHighResSnapshot(width: Int, height: Int) -> NSImage? {
         let msaaDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-        msaaDesc.textureType = .type2DMultisample
-        msaaDesc.sampleCount = 4
-        msaaDesc.usage = .renderTarget
-        msaaDesc.storageMode = .private
-
+        msaaDesc.textureType = .type2DMultisample; msaaDesc.sampleCount = 4; msaaDesc.usage = .renderTarget; msaaDesc.storageMode = .private
         let resolveDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-        resolveDesc.usage = [.renderTarget, .shaderRead]
-        resolveDesc.storageMode = .shared
-
+        resolveDesc.usage = [.renderTarget, .shaderRead]; resolveDesc.storageMode = .shared
         let depthDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
-        depthDesc.textureType = .type2DMultisample
-        depthDesc.sampleCount = 4
-        depthDesc.usage = .renderTarget
-        depthDesc.storageMode = .private
+        depthDesc.textureType = .type2DMultisample; depthDesc.sampleCount = 4; depthDesc.usage = .renderTarget; depthDesc.storageMode = .private
 
         guard let msaaTex = device.makeTexture(descriptor: msaaDesc),
               let resolveTex = device.makeTexture(descriptor: resolveDesc),
@@ -828,83 +763,42 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
               let cmd = commandQueue.makeCommandBuffer() else { return nil }
 
         let rpd = MTLRenderPassDescriptor()
-        rpd.colorAttachments[0].texture = msaaTex
-        rpd.colorAttachments[0].resolveTexture = resolveTex
-        rpd.colorAttachments[0].loadAction = .clear
-        rpd.colorAttachments[0].storeAction = .multisampleResolve
-        rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-        rpd.depthAttachment.texture = depthTex
-        rpd.depthAttachment.loadAction = .clear
-        rpd.depthAttachment.storeAction = .dontCare
-        rpd.depthAttachment.clearDepth = 1.0
+        rpd.colorAttachments[0].texture = msaaTex; rpd.colorAttachments[0].resolveTexture = resolveTex
+        rpd.colorAttachments[0].loadAction = .clear; rpd.colorAttachments[0].storeAction = .multisampleResolve
+        rpd.depthAttachment.texture = depthTex; rpd.depthAttachment.loadAction = .clear; rpd.depthAttachment.storeAction = .dontCare; rpd.depthAttachment.clearDepth = 1.0
 
-        encodeScene(commandBuffer: cmd, rpd: rpd, drawableSize: CGSize(width: width, height: height), scale: 2.0)
-        cmd.commit()
-        cmd.waitUntilCompleted()
+        // Center globe cleanly for standalone PNG exports!
+        encodeScene(commandBuffer: cmd, rpd: rpd, drawableSize: CGSize(width: width, height: height), scale: 2.0, offsetNDC: 0.0)
+        cmd.commit(); cmd.waitUntilCompleted()
 
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         resolveTex.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        // Convert BGRA -> RGBA for CGImage
-        for i in stride(from: 0, to: bytes.count, by: 4) {
-            let b = bytes[i]
-            bytes[i] = bytes[i + 2]
-            bytes[i + 2] = b
-        }
+        for i in stride(from: 0, to: bytes.count, by: 4) { let b = bytes[i]; bytes[i] = bytes[i + 2]; bytes[i + 2] = b }
         let cs = CGColorSpaceCreateDeviceRGB()
         guard let provider = CGDataProvider(data: Data(bytes) as CFData),
               let cg = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                                bytesPerRow: width * 4, space: cs,
                                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                               provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else {
-            return nil
-        }
+                               provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
         return NSImage(cgImage: cg, size: NSSize(width: width / 2, height: height / 2))
     }
 }
 
-// MARK: - Math helpers
-
 private func rotationX(_ rad: Float) -> simd_float4x4 {
     let c = cos(rad), s = sin(rad)
-    return simd_float4x4(columns: (
-        SIMD4<Float>(1, 0, 0, 0),
-        SIMD4<Float>(0, c, s, 0),
-        SIMD4<Float>(0, -s, c, 0),
-        SIMD4<Float>(0, 0, 0, 1)
-    ))
+    return simd_float4x4(columns: (.init(1, 0, 0, 0), .init(0, c, s, 0), .init(0, -s, c, 0), .init(0, 0, 0, 1)))
 }
-
 private func rotationY(_ rad: Float) -> simd_float4x4 {
     let c = cos(rad), s = sin(rad)
-    return simd_float4x4(columns: (
-        SIMD4<Float>(c, 0, -s, 0),
-        SIMD4<Float>(0, 1, 0, 0),
-        SIMD4<Float>(s, 0, c, 0),
-        SIMD4<Float>(0, 0, 0, 1)
-    ))
+    return simd_float4x4(columns: (.init(c, 0, -s, 0), .init(0, 1, 0, 0), .init(s, 0, c, 0), .init(0, 0, 0, 1)))
 }
-
 private func translationMatrix(_ t: SIMD3<Float>) -> simd_float4x4 {
-    return simd_float4x4(columns: (
-        SIMD4<Float>(1, 0, 0, 0),
-        SIMD4<Float>(0, 1, 0, 0),
-        SIMD4<Float>(0, 0, 1, 0),
-        SIMD4<Float>(t.x, t.y, t.z, 1)
-    ))
+    simd_float4x4(columns: (.init(1, 0, 0, 0), .init(0, 1, 0, 0), .init(0, 0, 1, 0), .init(t.x, t.y, t.z, 1)))
 }
-
 private func perspectiveRH(fovY: Float, aspect: Float, near: Float, far: Float) -> simd_float4x4 {
-    let ys = 1.0 / tan(fovY * 0.5)
-    let xs = ys / max(0.0001, aspect)
-    let zs = far / (near - far)
-    return simd_float4x4(columns: (
-        SIMD4<Float>(xs, 0, 0, 0),
-        SIMD4<Float>(0, ys, 0, 0),
-        SIMD4<Float>(0, 0, zs, -1),
-        SIMD4<Float>(0, 0, near * zs, 0)
-    ))
+    let ys = 1.0 / tan(fovY * 0.5), xs = ys / max(0.0001, aspect), zs = far / (near - far)
+    return simd_float4x4(columns: (.init(xs, 0, 0, 0), .init(0, ys, 0, 0), .init(0, 0, zs, -1), .init(0, 0, near * zs, 0)))
 }
-
 private extension SIMD4 where Scalar == Float {
     var xyz: SIMD3<Float> { SIMD3<Float>(x, y, z) }
 }
