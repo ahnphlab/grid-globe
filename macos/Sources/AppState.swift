@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 enum GlobeResolution: String, CaseIterable, Identifiable {
     case deg28, deg56
@@ -113,7 +115,7 @@ final class AppState: ObservableObject {
     @Published var mode: AppMode = .drift {
         didSet {
             if mode == .globe {
-                autoRotate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                autoRotate = !PlatformMotion.reduceMotion
             } else if mode == .drift {
                 autoRotate = false
             }
@@ -315,6 +317,12 @@ final class AppState: ObservableObject {
     @Published var hoverPoint: CGPoint = .zero
     @Published var cursorReadout: String = ""
 
+    // Dynamic viewport panel insets (macOS / iPad / Unfolded & Folded Foldable iPhone!)
+    var layoutLeftInset: CGFloat = 228
+    var layoutRightInset: CGFloat = 386
+    @Published var showCompactDrawer: Bool = false
+    @Published var showMobileTimeRail: Bool = false
+
     // Sheets / Popovers
     @Published var showInspector: Bool = false
     @Published var showSearch: Bool = false
@@ -380,7 +388,7 @@ final class AppState: ObservableObject {
         }
 
         // Start automatic unified playback right from the Beginning of the Universe (Big Bang -13.80 Ga -> Present Earth)
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if PlatformMotion.reduceMotion {
             self.cosmicScale = 0.0
             self.cosmicTimeGa = 0.0
             self.timeMa = 0.0
@@ -409,7 +417,7 @@ final class AppState: ObservableObject {
         if let i = all.firstIndex(of: continentStyle) {
             continentStyle = all[(i + 1) % all.count]
         }
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        PlatformHaptics.alignment()
     }
 
     /// Starts the complete unbroken 13.8-billion-year journey:
@@ -432,7 +440,7 @@ final class AppState: ObservableObject {
         timeMa = GeoCatalog.maxT
         cosmicJourney = .descentToEarth
         playing = true
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        PlatformHaptics.generic()
         renderer?.markDirty()
     }
 
@@ -504,7 +512,7 @@ final class AppState: ObservableObject {
             rightPanelTab = .astronomy
             showCosmicTimeline = true
             renderer?.animateCosmicScale(to: anchor)
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            PlatformHaptics.alignment()
         }
     }
 
@@ -516,7 +524,7 @@ final class AppState: ObservableObject {
             cosmicTimeGa = 0.0
             timeMa = 0.0
         }
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        PlatformHaptics.alignment()
     }
 
     func startGenesisDescent() {
@@ -530,7 +538,7 @@ final class AppState: ObservableObject {
             renderer?.cancelScaleAnimation()
             cosmicJourney = .descentToEarth
             playing = true
-            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+            PlatformHaptics.generic()
         }
     }
 
@@ -547,7 +555,7 @@ final class AppState: ObservableObject {
         }
         renderer?.cancelScaleAnimation()
         cosmicJourney = .rewindToBigBang
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        PlatformHaptics.generic()
     }
 
     func toggleGenesisDescent() {
@@ -633,7 +641,7 @@ final class AppState: ObservableObject {
         } else {
             plantedCapitals.append(i)
         }
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        PlatformHaptics.generic()
         renderer?.markDirty()
     }
 
@@ -685,7 +693,7 @@ final class AppState: ObservableObject {
             cosmicTimeGa = 0.0
             timeMa = 0.0
         }
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        PlatformHaptics.alignment()
         renderer?.markDirty()
     }
 
@@ -712,7 +720,7 @@ final class AppState: ObservableObject {
         renderer?.rebuildLineageGeometry()
         // Frame Eurasia smoothly so Out-of-Africa through East Asia & Seoul reads immediately!
         renderer?.flyTo(lon: 96.0, lat: 28.0, targetZoomRatio: 0.88)
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        PlatformHaptics.alignment()
         renderer?.markDirty()
     }
 
@@ -742,7 +750,7 @@ final class AppState: ObservableObject {
         }
         lineagePlaying = true
         renderer?.rebuildLineageGeometry()
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        PlatformHaptics.generic()
         renderer?.markDirty()
     }
 
@@ -769,7 +777,7 @@ final class AppState: ObservableObject {
         if jumpTime || playheadClock.lineageTimeKya > node.ageKya {
             renderer?.animateLineageTime(to: targetKya, duration: dur)
         }
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        PlatformHaptics.alignment()
     }
 
     func focusLineageChapter(_ chapter: LineageChapter) {
@@ -785,7 +793,7 @@ final class AppState: ObservableObject {
         if abs(cosmicTimeGa) > 0.005 { cosmicTimeGa = 0.0; timeMa = 0.0 }
         let dur = renderer?.flyTo(lon: chapter.focusLon, lat: chapter.focusLat, targetZoomRatio: chapter.focusZoom) ?? 1.25
         renderer?.animateLineageTime(to: chapter.targetKya, duration: dur)
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        PlatformHaptics.alignment()
     }
 
     func stepLineageChapter(by delta: Int) {
@@ -815,7 +823,7 @@ final class AppState: ObservableObject {
             timeMa = 0.0
         }
         renderer?.flyTo(lon: city.lon, lat: city.lat, targetZoomRatio: 0.66)
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        PlatformHaptics.alignment()
     }
 
     func focusCapital(index i: Int) {
@@ -839,8 +847,6 @@ final class AppState: ObservableObject {
     func exportHighResPNG() {
         guard let renderer = renderer,
               let image = renderer.renderHighResSnapshot(width: 2560, height: 1600) else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
         let tag: String
         if mode == .drift && cosmicScale > 0.35 {
             tag = "grid-globe-cosmic-tier\(activeScaleTierIndex)"
@@ -849,13 +855,17 @@ final class AppState: ObservableObject {
         } else {
             tag = "globe-\(globeResolution.rawValue)"
         }
+        #if os(macOS)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "\(tag).png"
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url,
-           let tiff = image.tiffRepresentation,
-           let rep = NSBitmapImageRep(data: tiff),
-           let png = rep.representation(using: .png, properties: [:]) {
+           let png = image.pngDataBytes() {
             try? png.write(to: url)
         }
+        #elseif os(iOS)
+        IOSImageSharer.presentShare(image: image, filename: "\(tag).png")
+        #endif
     }
 }

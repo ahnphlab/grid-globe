@@ -4,4 +4,7 @@ __pycache__/
 *.npy
 *.tmp
 macos/build/
+ios/Resources/
+ios/build/
+ios/GridGlobe.xcodeproj/xcuserdata/
 

@@ -22,6 +22,7 @@ struct ContentView: View {
     var body: some View {
         globeWorkspace
             .preferredColorScheme(state.theme.colorScheme)
+            #if os(macOS)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Picker("", selection: $state.mode) {
@@ -32,134 +33,148 @@ struct ContentView: View {
                     .frame(width: 220)
                 }
 
-            ToolbarItemGroup(placement: .primaryAction) {
-                if state.mode == .drift {
-                    Button {
-                        if state.cosmicScale > 0.35 {
-                            state.returnToEarth()
-                        } else {
-                            state.startGenesisDescent()
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: state.cosmicScale > 0.35 ? "globe.asia.australia.fill" : "sparkles")
-                            Text(state.cosmicScale > 0.35
-                                 ? state.l10n.pick("지구", "Earth", "地球")
-                                 : state.l10n.pick("태초 → 종말", "Big Bang → End", "太古→終焉"))
-                                .font(.caption.weight(.semibold))
-                        }
-                    }
-                    .help(state.cosmicScale > 0.35
-                          ? state.l10n.pick("지구로 즉시 복귀 (⌘0)", "Return to Earth (⌘0)", "地球へ戻る (⌘0)")
-                          : state.l10n.pick("태초의 우주(-13.8 Ga)에서 현재·미래 지형 변화·지구 종말(+5.0 Ga)까지 자동 재생 (⇧Space)",
-                                            "Auto-play unbroken 18.8 Ga journey from Big Bang through Present & Future to Earth's End (+5.0 Ga) (⇧Space)",
-                                            "太古の宇宙(-13.8 Ga)から現在・未来地形変化・地球終焉(+5.0 Ga)まで自動再生 (⇧Space)"))
-
-                    Button {
-                        if state.rightPanelTab == .future {
-                            state.selectFutureScenario(.present)
-                            withAnimation(.easeInOut(duration: 0.2)) { state.rightPanelTab = .timeline }
-                        } else {
-                            state.openFutureClimateTab()
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: state.futureScenario.isIceAge ? "snowflake" : "thermometer.sun.fill")
-                                .foregroundStyle(state.futureScenario != .present ? Color(hex: state.futureScenario.accentHex) : .primary)
-                            Text(state.l10n.pick("미래 기후", "Future", "未来気候"))
-                                .font(.caption.weight(.semibold))
-                        }
-                    }
-                    .help(state.l10n.pick("온난화(+66 m) · 빙하기(-130 m) 미래 지형 및 도시 시나리오",
-                                          "Global Warming (+66 m) & Ice Age (-130 m) Future Terrain & Cities",
-                                          "温暖化(+66m)・氷河期(-130m)の未来地形と都市シナリオ"))
-
-                    Button {
-                        if state.rightPanelTab == .lineage {
-                            state.lineagePlaying = false
-                            withAnimation(.easeInOut(duration: 0.2)) { state.rightPanelTab = .timeline }
-                        } else {
-                            state.openHumanLineageTab()
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "point.3.connected.trianglepath.dotted")
-                                .foregroundStyle(state.rightPanelTab == .lineage ? Color(hex: 0x38BDF8) : .primary)
-                            Text(state.l10n.pick("인류 계통", "Lineage", "人類系統"))
-                                .font(.caption.weight(.semibold))
-                        }
-                    }
-                    .help(state.l10n.pick("전 인류 30만 년 이동 경로 및 Ahn(남)·Lee(여) 가계 계통지리",
-                                          "Global Human Lineage Phylogeography & Ahn/Lee Family Routes",
-                                          "全人類30万年の移動経路とAhn・Lee家系系統地理"))
-
-                    Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
-                            state.showCosmicTimeline.toggle()
-                        }
-                    } label: {
-                        Image(systemName: "sidebar.right")
-                            .foregroundStyle(state.showCosmicTimeline ? accentColor : .primary)
-                    }
-                    .help(state.l10n.pick("우주 · 지구 정보 패널 토글 (⌘T)", "Toggle Cosmic Info & Timeline Panel (⌘T)", "宇宙・地球パネル切替 (⌘T)"))
-                }
-
-                Button {
-                    state.showSearch.toggle()
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .help("\(state.l10n.searchTitle) (⌘F)")
-                .popover(isPresented: $state.showSearch, arrowEdge: .bottom) {
-                    CapitalSearchPopover(state: state)
-                }
-
-                Button {
-                    state.exportHighResPNG()
-                } label: {
-                    Image(systemName: "camera")
-                }
-                .help("\(state.l10n.exportPNG) (⌘S)")
-
-                Button {
-                    state.showInspector = true
-                } label: {
-                    Image(systemName: "info.circle")
-                }
-                .help("\(state.l10n.infoTitle) (⌘I)")
-
-                Menu {
-                    ForEach(AppLang.allCases) { l in
-                        Button { state.lang = l } label: {
-                            HStack {
-                                Text(l.badge)
-                                if state.lang == l { Image(systemName: "checkmark") }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if state.mode == .drift {
+                        Button {
+                            if state.cosmicScale > 0.35 {
+                                state.returnToEarth()
+                            } else {
+                                state.startGenesisDescent()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: state.cosmicScale > 0.35 ? "globe.asia.australia.fill" : "sparkles")
+                                Text(state.cosmicScale > 0.35
+                                     ? state.l10n.pick("지구", "Earth", "地球")
+                                     : state.l10n.pick("태초 → 종말", "Big Bang → End", "太古→終焉"))
+                                    .font(.caption.weight(.semibold))
                             }
                         }
+                        .help(state.cosmicScale > 0.35
+                              ? state.l10n.pick("지구로 즉시 복귀 (⌘0)", "Return to Earth (⌘0)", "地球へ戻る (⌘0)")
+                              : state.l10n.pick("태초의 우주(-13.8 Ga)에서 현재·미래 지형 변화·지구 종말(+5.0 Ga)까지 자동 재생 (⇧Space)",
+                                                "Auto-play unbroken 18.8 Ga journey from Big Bang through Present & Future to Earth's End (+5.0 Ga) (⇧Space)",
+                                                "太古の宇宙(-13.8 Ga)から現在・未来地形変化・地球終焉(+5.0 Ga)まで自動再生 (⇧Space)"))
+
+                        Button {
+                            if state.rightPanelTab == .future {
+                                state.selectFutureScenario(.present)
+                                withAnimation(.easeInOut(duration: 0.2)) { state.rightPanelTab = .timeline }
+                            } else {
+                                state.openFutureClimateTab()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: state.futureScenario.isIceAge ? "snowflake" : "thermometer.sun.fill")
+                                    .foregroundStyle(state.futureScenario != .present ? Color(hex: state.futureScenario.accentHex) : .primary)
+                                Text(state.l10n.pick("미래 기후", "Future", "未来気候"))
+                                    .font(.caption.weight(.semibold))
+                            }
+                        }
+                        .help(state.l10n.pick("온난화(+66 m) · 빙하기(-130 m) 미래 지형 및 도시 시나리오",
+                                              "Global Warming (+66 m) & Ice Age (-130 m) Future Terrain & Cities",
+                                              "温暖化(+66m)・氷河期(-130m)の未来地形と都市シナリオ"))
+
+                        Button {
+                            if state.rightPanelTab == .lineage {
+                                state.lineagePlaying = false
+                                withAnimation(.easeInOut(duration: 0.2)) { state.rightPanelTab = .timeline }
+                            } else {
+                                state.openHumanLineageTab()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "point.3.connected.trianglepath.dotted")
+                                    .foregroundStyle(state.rightPanelTab == .lineage ? Color(hex: 0x38BDF8) : .primary)
+                                Text(state.l10n.pick("인류 계통", "Lineage", "人類系統"))
+                                    .font(.caption.weight(.semibold))
+                            }
+                        }
+                        .help(state.l10n.pick("전 인류 30만 년 이동 경로 및 Ahn(남)·Lee(여) 가계 계통지리",
+                                              "Global Human Lineage Phylogeography & Ahn/Lee Family Routes",
+                                              "全人類30万年の移動経路とAhn・Lee家系系統地理"))
+
+                        Button {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+                                state.showCosmicTimeline.toggle()
+                            }
+                        } label: {
+                            Image(systemName: "sidebar.right")
+                                .foregroundStyle(state.showCosmicTimeline ? accentColor : .primary)
+                        }
+                        .help(state.l10n.pick("우주 · 지구 정보 패널 토글 (⌘T)", "Toggle Cosmic Info & Timeline Panel (⌘T)", "宇宙・地球パネル切替 (⌘T)"))
                     }
-                    Divider()
-                    Menu(state.l10n.themeTitle) {
-                        themeMenuItem(.system, label: state.l10n.themeSystem)
-                        themeMenuItem(.light, label: state.l10n.themeLight)
-                        themeMenuItem(.dark, label: state.l10n.themeDark)
+
+                    Button {
+                        state.showSearch.toggle()
+                    } label: {
+                        Image(systemName: "magnifyingglass")
                     }
-                } label: {
-                    Text(state.lang.badge)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 6)
+                    .help("\(state.l10n.searchTitle) (⌘F)")
+                    .popover(isPresented: $state.showSearch, arrowEdge: .bottom) {
+                        CapitalSearchPopover(state: state)
+                    }
+
+                    Button {
+                        state.exportHighResPNG()
+                    } label: {
+                        Image(systemName: "camera")
+                    }
+                    .help("\(state.l10n.exportPNG) (⌘S)")
+
+                    Button {
+                        state.showInspector = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .help("\(state.l10n.infoTitle) (⌘I)")
+
+                    Menu {
+                        ForEach(AppLang.allCases) { l in
+                            Button { state.lang = l } label: {
+                                HStack {
+                                    Text(l.badge)
+                                    if state.lang == l { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                        Divider()
+                        Menu(state.l10n.themeTitle) {
+                            themeMenuItem(.system, label: state.l10n.themeSystem)
+                            themeMenuItem(.light, label: state.l10n.themeLight)
+                            themeMenuItem(.dark, label: state.l10n.themeDark)
+                        }
+                    } label: {
+                        Text(state.lang.badge)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 6)
+                    }
                 }
             }
-        }
-        .sheet(isPresented: $state.showInspector) {
-            VerificationSheetView(state: state)
-        }
-        .sheet(isPresented: $state.showPanorama) {
-            CosmicPanoramaSheet(state: state)
-        }
-        .sheet(item: $state.selectedEraDetail) { _ in
-            EraLifeDetailSheet(state: state, specimen: $state.selectedEraDetail)
-        }
-        .frame(minWidth: 1120, minHeight: 720)
+            .frame(minWidth: 1120, minHeight: 720)
+            #else
+            .sheet(isPresented: $state.showCompactDrawer) {
+                CosmicRightColumnView(state: state, panelWidth: nil, showFaunaCard: true)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 16)
+                    .padding(.bottom, 10)
+                    .environment(\.colorScheme, effectiveDark ? .dark : colorScheme)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                    .presentationCornerRadius(24)
+                    .presentationBackground(.ultraThinMaterial)
+            }
+            #endif
+            .sheet(isPresented: $state.showInspector) {
+                VerificationSheetView(state: state)
+            }
+            .sheet(isPresented: $state.showPanorama) {
+                CosmicPanoramaSheet(state: state)
+            }
+            .sheet(item: $state.selectedEraDetail) { _ in
+                EraLifeDetailSheet(state: state, specimen: $state.selectedEraDetail)
+            }
     }
 
     @ViewBuilder
@@ -172,11 +187,22 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Full-bleed Metal Globe Workspace + Left Accordion Spine + Right Cosmic Timeline & Fauna Frame
+    // MARK: - Full-bleed Metal Globe Workspace + Responsive Mac / iPad / Foldable iPhone / iPhone Layout
+
+    private func syncLayoutInsets(left: CGFloat, right: CGFloat) {
+        if abs(state.layoutLeftInset - left) > 0.5 || abs(state.layoutRightInset - right) > 0.5 {
+            state.layoutLeftInset = left
+            state.layoutRightInset = right
+            state.renderer?.markDirty()
+        }
+    }
 
     private var globeWorkspace: some View {
         let overlayScheme: ColorScheme = (state.spaceDarkness > 0.55) ? .dark : colorScheme
         return GeometryReader { geo in
+            #if os(macOS)
+            let desiredLeft: CGFloat = (state.mode == .drift) ? 228 : 0
+            let desiredRight: CGFloat = (state.mode == .drift && state.showCosmicTimeline) ? 386 : 0
             ZStack {
                 // Full-bleed 120Hz Metal Canvas (Sky + Globe + Clouds + Rayleigh/Mie + 8-Tier Cosmic Zoom)
                 MetalGlobeView(state: state)
@@ -190,7 +216,7 @@ struct ContentView: View {
                     // Left Floating True-Proportion + Accordion Time Spine (Drift mode)
                     if state.mode == .drift {
                         HStack(alignment: .top) {
-                            TimeColumnView(state: state)
+                            TimeColumnView(state: state, panelWidth: 204)
                                 .padding(.leading, 14)
                                 .padding(.top, 14)
                                 .padding(.bottom, 76)
@@ -200,221 +226,18 @@ struct ContentView: View {
 
                     // Top-left floating Era / Cosmic Scale HUD (Drift mode)
                     if state.mode == .drift {
-                        VStack(alignment: .leading, spacing: 5) {
-                            if state.cosmicScale > 0.35 {
-                                let tier = state.activeScaleTier
-                                let tierColor = Color(hex: tier.accentHex)
-                                HStack(spacing: 5) {
-                                    Circle().fill(tierColor).frame(width: 6, height: 6)
-                                    Text("TIER \(tier.id + 1)/8 · \(tier.name(state.lang))")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundStyle(tierColor)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(tierColor.opacity(0.16), in: Capsule())
-
-                                Text(CosmicScaleCatalog.formatPhysicalSpan(s: state.cosmicScale, lang: state.lang))
-                                    .font(.system(size: 24, weight: .semibold))
-                                    .monospacedDigit()
-
-                                HStack(spacing: 6) {
-                                    Text(state.cosmicGenesisLinked
-                                         ? CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang)
-                                         : state.l10n.pick("현재 우주 구조 (0 Ga)", "Present Universe (0 Ga)", "現在の宇宙構造 (0 Ga)"))
-                                        .font(.caption.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                    Text("·")
-                                        .foregroundStyle(.secondary)
-                                    Text(CosmicScaleCatalog.formatMetersSci(s: state.cosmicScale))
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(tierColor)
-                                }
-                                Text(tier.genesisEra(state.lang))
-                                    .font(.caption)
-                                    .foregroundStyle(.primary.opacity(0.9))
-                                    .frame(maxWidth: 310, alignment: .leading)
-                            } else if state.futureScenario != .present {
-                                let sc = state.futureScenario
-                                let scCol = Color(hex: sc.accentHex)
-                                HStack(spacing: 6) {
-                                    Image(systemName: sc.isIceAge ? "snowflake" : "flame.fill")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(scCol)
-                                    Text(sc.horizon(state.lang))
-                                        .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundStyle(scCol)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(scCol.opacity(0.16), in: Capsule())
-
-                                Text(sc.title(state.lang))
-                                    .font(.system(size: 22, weight: .semibold))
-
-                                HStack(spacing: 8) {
-                                    Text("ΔSL \(sc.seaLevelLabel)")
-                                        .font(.caption.weight(.bold).monospacedDigit())
-                                        .foregroundStyle(scCol)
-                                    Text("·")
-                                        .foregroundStyle(.secondary)
-                                    Text("ΔT \(sc.tempDeltaLabel)")
-                                        .font(.caption.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                    Text("·")
-                                        .foregroundStyle(.secondary)
-                                    Text("CO₂ \(sc.co2Label)")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                if let firstHighlight = sc.terrainHighlights(state.lang).first {
-                                    Text(firstHighlight)
-                                        .font(.caption)
-                                        .foregroundStyle(.primary.opacity(0.9))
-                                        .frame(maxWidth: 320, alignment: .leading)
-                                }
-
-                                continentStyleLegend
-                            } else if state.isLineageActive {
-                                let linCol = Color(hex: 0x38BDF8)
-                                let sl = Int(HumanLineageCatalog.estimatedSeaLevelMeters(atKya: state.lineageTimeKya).rounded())
-                                HStack(spacing: 6) {
-                                    Image(systemName: "point.3.connected.trianglepath.dotted")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(linCol)
-                                    Text(state.lineageViewMode.label(state.lang))
-                                        .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundStyle(linCol)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(linCol.opacity(0.16), in: Capsule())
-
-                                Text(HumanLineageCatalog.formatKya(state.lineageTimeKya, lang: state.lang))
-                                    .font(.system(size: 22, weight: .semibold))
-                                    .monospacedDigit()
-
-                                HStack(spacing: 8) {
-                                    if state.lineageSyncIceAgeCoast && sl < -3 {
-                                        Text(state.l10n.pick("고해수면 \(sl) m (빙하기 대륙붕 노출)",
-                                                             "Paleo SL \(sl) m (Exposed Shelves)",
-                                                             "古海面 \(sl) m（大陸棚露出）"))
-                                            .font(.caption.weight(.bold).monospacedDigit())
-                                            .foregroundStyle(Color(hex: 0x60A5FA))
-                                    } else {
-                                        Text(state.l10n.pick("호모 사피엔스 계통지리 · Y-DNA & mtDNA",
-                                                             "Homo sapiens Phylogeography · Y-DNA & mtDNA",
-                                                             "ホモ・サピエンス系統地理・Y-DNA & mtDNA"))
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-
-                                if state.lineageViewMode != .globalOnly {
-                                    HStack(spacing: 8) {
-                                        HStack(spacing: 3) {
-                                            Circle().fill(Color(hex: 0x3B82F6)).frame(width: 6, height: 6)
-                                            Text("Ahn(♂) Y: O-F8*").font(.system(size: 9.5, weight: .semibold))
-                                        }
-                                        HStack(spacing: 3) {
-                                            Circle().fill(Color(hex: 0xF43F5E)).frame(width: 6, height: 6)
-                                            Text("Ahn(♂) mt: M7a1a").font(.system(size: 9.5, weight: .semibold))
-                                        }
-                                        HStack(spacing: 3) {
-                                            Circle().fill(Color(hex: 0x10B981)).frame(width: 6, height: 6)
-                                            Text("Lee(♀) mt: Y1").font(.system(size: 9.5, weight: .semibold))
-                                        }
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(.ultraThinMaterial, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(Color(hex: 0xFBBF24).opacity(0.35), lineWidth: 0.8))
-                                }
-
-                                continentStyleLegend
-                            } else if let fStage = CosmicCatalog.futureStageInfo(at: state.cosmicTimeGa, lang: state.lang) {
-                                let fCol = Color(hex: fStage.hex)
-                                HStack(spacing: 5) {
-                                    Circle().fill(fCol).frame(width: 6, height: 6)
-                                    Text(fStage.badge)
-                                        .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundStyle(fCol)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(fCol.opacity(0.16), in: Capsule())
-
-                                Text(CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang))
-                                    .font(.system(size: 24, weight: .semibold))
-                                    .monospacedDigit()
-
-                                Text(fStage.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(fCol)
-
-                                Text(fStage.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.primary.opacity(0.9))
-                                    .frame(maxWidth: 330, alignment: .leading)
-
-                                continentStyleLegend
-                            } else {
-                                if let moodBadge = state.cosmicMood.badge(state.lang) {
-                                    HStack(spacing: 5) {
-                                        Circle().fill(accentColor).frame(width: 6, height: 6)
-                                        Text(moodBadge)
-                                            .font(.system(size: 10.5, weight: .semibold))
-                                            .foregroundStyle(accentColor)
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(accentColor.opacity(0.14), in: Capsule())
-                                }
-
-                                Text(CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang))
-                                    .font(.system(size: 28, weight: .semibold))
-                                    .monospacedDigit()
-
-                                if state.isVerifiedPlateRange {
-                                    let period = GeoCatalog.period(at: state.timeMa)
-                                    let event = GeoCatalog.event(at: state.timeMa)
-                                    Text("\(Int(state.timeMa.rounded())) Ma · \(period.name(state.lang)) · \(period.era(state.lang))")
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                    Text(event.text(state.lang))
-                                        .font(.caption)
-                                        .foregroundStyle(.primary.opacity(0.9))
-                                        .frame(maxWidth: 300, alignment: .leading)
-
-                                    continentStyleLegend
-                                        .padding(.top, 3)
-                                } else {
-                                    let m = CosmicCatalog.nearestMilestone(to: state.cosmicTimeGa)
-                                    Text("\(CosmicCatalog.shortGaTag(state.cosmicTimeGa)) · \(m.title(state.lang))")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                    Text(m.detail(state.lang))
-                                        .font(.caption)
-                                        .foregroundStyle(.primary.opacity(0.9))
-                                        .frame(maxWidth: 300, alignment: .leading)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .dimensionalFrostedGlass(cornerRadius: 16, palette: activeGlassPalette, isDark: effectiveDark, elevated: false)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .padding(.leading, 228)
-                        .padding(.top, 14)
-                        .allowsHitTesting(false)
+                        eraHudCard(maxTextWidth: 310)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .padding(.leading, 228)
+                            .padding(.top, 14)
+                            .allowsHitTesting(false)
                     }
 
                     // RIGHT SPACE: Unified Dual-Tab Cosmic Scale & Timeline Column + Era Fauna Frame
                     if state.mode == .drift && state.showCosmicTimeline {
                         HStack {
                             Spacer()
-                            CosmicRightColumnView(state: state)
+                            CosmicRightColumnView(state: state, panelWidth: 368)
                                 .padding(.trailing, 14)
                                 .padding(.top, 14)
                                 .padding(.bottom, 14)
@@ -428,47 +251,11 @@ struct ContentView: View {
 
                     VStack(spacing: 8) {
                         Spacer()
-
-                        if state.mode == .drift && state.isVerifiedPlateRange && state.cosmicScale < 0.15 && state.showCapitals && !state.plantedCapitals.isEmpty,
-                           let lastIdx = state.plantedCapitals.last {
-                            let cap = state.dataset.capitals[lastIdx]
-                            let ll = state.dataset.capitalLatLon(index: lastIdx, at: state.timeMa)
-                            HStack(spacing: 10) {
-                                Image(nsImage: state.dataset.croppedFlag(index: lastIdx))
-                                    .resizable()
-                                    .frame(width: 22, height: 16)
-                                    .clipShape(RoundedRectangle(cornerRadius: 2.5))
-                                Text(state.l10n.followText(
-                                    count: state.plantedCapitals.count,
-                                    capital: cap.capitalName(state.lang),
-                                    coords: formatLatLon(ll.lat, ll.lon)
-                                ))
-                                .font(.callout.monospacedDigit())
-                                Button(state.l10n.clearFlags) { state.clearFlags() }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                            }
-                            .padding(.leading, 12)
-                            .padding(.trailing, 8)
-                            .padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
-                        }
-
-                        if state.mode == .globe && !state.cursorReadout.isEmpty {
-                            Text(state.cursorReadout)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 5)
-                                .background(.ultraThinMaterial, in: Capsule())
-                                .allowsHitTesting(false)
-                        }
-
+                        plantedFlagBanner
+                        globeCursorReadout
                         if state.mode == .globe || (state.mode == .drift && state.cosmicScale <= 0.35) {
                             continentStylePickerPill
                         }
-
                         bottomControlPill
                             .padding(.bottom, 14)
                     }
@@ -483,8 +270,858 @@ struct ContentView: View {
                 }
                 .environment(\.colorScheme, overlayScheme)
             }
+            .onAppear { syncLayoutInsets(left: desiredLeft, right: desiredRight) }
+            .onChange(of: state.mode) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
+            .onChange(of: state.showCosmicTimeline) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
+            #else
+            let isCompactPhone = geo.size.width < 700
+            let isFullPad = geo.size.width >= 1020
+            let leftW: CGFloat = isFullPad ? 196 : 158
+            let rightW: CGFloat = isFullPad ? 348 : 292
+            let topBarReserve: CGFloat = isCompactPhone ? 58 : 60
+
+            let desiredLeft: CGFloat = {
+                guard state.mode == .drift else { return 0 }
+                if isCompactPhone { return state.showMobileTimeRail ? 186 : 0 }
+                return leftW + 20
+            }()
+            let desiredRight: CGFloat = {
+                guard state.mode == .drift else { return 0 }
+                if isCompactPhone { return 0 }
+                return state.showCosmicTimeline ? (rightW + 20) : 0
+            }()
+
+            ZStack {
+                // Edge-to-edge 120 Hz ProMotion Metal Globe & Deep Space Canvas
+                MetalGlobeView(state: state)
+                    .ignoresSafeArea()
+
+                GlobeOverlayLabelsView(labels: state.overlayLabels, state: state)
+
+                ZStack {
+                    if isCompactPhone {
+                        // FOLDED iPHONE / PORTRAIT iPHONE: Full-bleed Globe + Slide-in Time Rail + Bottom Drawer Sheet
+                        if state.mode == .drift && state.showMobileTimeRail {
+                            HStack(alignment: .top) {
+                                TimeColumnView(state: state, panelWidth: 176)
+                                    .padding(.leading, 8)
+                                    .padding(.top, topBarReserve)
+                                    .padding(.bottom, 76)
+                                Spacer()
+                            }
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                        }
+
+                        if state.mode == .drift {
+                            iosCompactEraHud
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .padding(.leading, state.showMobileTimeRail ? 192 : 12)
+                                .padding(.trailing, 12)
+                                .padding(.top, topBarReserve)
+                                .allowsHitTesting(false)
+                        }
+
+                        VStack(spacing: 8) {
+                            Spacer()
+                            plantedFlagBanner
+                            iosCompactBottomBar
+                                .padding(.horizontal, 10)
+                                .padding(.bottom, 8)
+                        }
+                    } else {
+                        // UNFOLDED FOLDABLE iPHONE (700..1019 pt) & FULL iPAD (1020+ pt): Dual-Pane Side-by-Side Observatory
+                        if state.mode == .drift {
+                            HStack(alignment: .top) {
+                                TimeColumnView(state: state, panelWidth: leftW)
+                                    .padding(.leading, 10)
+                                    .padding(.top, topBarReserve)
+                                    .padding(.bottom, 12)
+                                Spacer()
+                            }
+
+                            let hudMaxW = max(165, min(300, geo.size.width - desiredLeft - desiredRight - 36))
+                            if hudMaxW >= 180 {
+                                eraHudCard(maxTextWidth: hudMaxW, compactFont: !isFullPad)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                    .padding(.leading, leftW + 18)
+                                    .padding(.top, topBarReserve)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+
+                        if state.mode == .drift && state.showCosmicTimeline {
+                            HStack {
+                                Spacer()
+                                CosmicRightColumnView(state: state, panelWidth: rightW)
+                                    .padding(.trailing, 10)
+                                    .padding(.top, topBarReserve)
+                                    .padding(.bottom, 12)
+                            }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+
+                        let leftPad: CGFloat = (state.mode == .drift) ? (leftW + 16) : 14
+                        let rightPad: CGFloat = (state.mode == .drift && state.showCosmicTimeline) ? (rightW + 16) : 14
+
+                        VStack(spacing: 7) {
+                            Spacer()
+                            plantedFlagBanner
+                            if state.mode == .globe || (state.mode == .drift && state.cosmicScale <= 0.35) {
+                                continentStylePickerPill
+                            }
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                bottomControlPill
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, 10)
+                        }
+                        .padding(.leading, leftPad)
+                        .padding(.trailing, rightPad)
+                    }
+
+                    // Top Floating Frosted-Glass Navigation Bar (Adapts cleanly between Folded, Unfolded, and iPad)
+                    VStack {
+                        iosTopBar(isCompactPhone: isCompactPhone, isFullPad: isFullPad)
+                            .padding(.horizontal, isCompactPhone ? 10 : 12)
+                            .padding(.top, 6)
+                        Spacer()
+                    }
+
+                    // Floating Capital Info Card when tapped
+                    if state.showCapitals && state.isVerifiedPlateRange && state.cosmicScale < 0.08, let hov = state.hoveredCapital {
+                        capitalHoverCard(index: hov, containerSize: geo.size)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .environment(\.colorScheme, overlayScheme)
+            }
+            .onAppear { syncLayoutInsets(left: desiredLeft, right: desiredRight) }
+            .onChange(of: geo.size.width) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
+            .onChange(of: state.mode) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
+            .onChange(of: state.showCosmicTimeline) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
+            .onChange(of: state.showMobileTimeRail) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
+            .onChange(of: isCompactPhone) { _, nowCompact in
+                // Seamless live fold/unfold transition on Foldable iPhone!
+                if !nowCompact {
+                    state.showCompactDrawer = false
+                    state.showMobileTimeRail = false
+                }
+                syncLayoutInsets(left: desiredLeft, right: desiredRight)
+            }
+            #endif
         }
     }
+
+    // MARK: - Shared HUD & Status Banners
+
+    private func eraHudCard(maxTextWidth: CGFloat, compactFont: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: compactFont ? 4 : 5) {
+            if state.cosmicScale > 0.35 {
+                let tier = state.activeScaleTier
+                let tierColor = Color(hex: tier.accentHex)
+                HStack(spacing: 5) {
+                    Circle().fill(tierColor).frame(width: 6, height: 6)
+                    Text("TIER \(tier.id + 1)/8 · \(tier.name(state.lang))")
+                        .font(.system(size: compactFont ? 9.5 : 10.5, weight: .bold))
+                        .foregroundStyle(tierColor)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(tierColor.opacity(0.16), in: Capsule())
+
+                Text(CosmicScaleCatalog.formatPhysicalSpan(s: state.cosmicScale, lang: state.lang))
+                    .font(.system(size: compactFont ? 19 : 24, weight: .semibold))
+                    .monospacedDigit()
+
+                HStack(spacing: 6) {
+                    Text(state.cosmicGenesisLinked
+                         ? CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang)
+                         : state.l10n.pick("현재 우주 구조 (0 Ga)", "Present Universe (0 Ga)", "現在の宇宙構造 (0 Ga)"))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Text("·")
+                        .foregroundStyle(.secondary)
+                    Text(CosmicScaleCatalog.formatMetersSci(s: state.cosmicScale))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(tierColor)
+                }
+                Text(tier.genesisEra(state.lang))
+                    .font(.caption)
+                    .foregroundStyle(.primary.opacity(0.9))
+                    .frame(maxWidth: maxTextWidth, alignment: .leading)
+            } else if state.futureScenario != .present {
+                let sc = state.futureScenario
+                let scCol = Color(hex: sc.accentHex)
+                HStack(spacing: 6) {
+                    Image(systemName: sc.isIceAge ? "snowflake" : "flame.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(scCol)
+                    Text(sc.horizon(state.lang))
+                        .font(.system(size: compactFont ? 9.5 : 10.5, weight: .bold))
+                        .foregroundStyle(scCol)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(scCol.opacity(0.16), in: Capsule())
+
+                Text(sc.title(state.lang))
+                    .font(.system(size: compactFont ? 18 : 22, weight: .semibold))
+
+                HStack(spacing: 8) {
+                    Text("ΔSL \(sc.seaLevelLabel)")
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(scCol)
+                    Text("·")
+                        .foregroundStyle(.secondary)
+                    Text("ΔT \(sc.tempDeltaLabel)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Text("·")
+                        .foregroundStyle(.secondary)
+                    Text("CO₂ \(sc.co2Label)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
+                if let firstHighlight = sc.terrainHighlights(state.lang).first {
+                    Text(firstHighlight)
+                        .font(.caption)
+                        .foregroundStyle(.primary.opacity(0.9))
+                        .frame(maxWidth: maxTextWidth, alignment: .leading)
+                }
+
+                if !compactFont { continentStyleLegend }
+            } else if state.isLineageActive {
+                let linCol = Color(hex: 0x38BDF8)
+                let sl = Int(HumanLineageCatalog.estimatedSeaLevelMeters(atKya: state.lineageTimeKya).rounded())
+                HStack(spacing: 6) {
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(linCol)
+                    Text(state.lineageViewMode.label(state.lang))
+                        .font(.system(size: compactFont ? 9.5 : 10.5, weight: .bold))
+                        .foregroundStyle(linCol)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(linCol.opacity(0.16), in: Capsule())
+
+                Text(HumanLineageCatalog.formatKya(state.lineageTimeKya, lang: state.lang))
+                    .font(.system(size: compactFont ? 18 : 22, weight: .semibold))
+                    .monospacedDigit()
+
+                HStack(spacing: 8) {
+                    if state.lineageSyncIceAgeCoast && sl < -3 {
+                        Text(state.l10n.pick("고해수면 \(sl) m (빙하기 대륙붕 노출)",
+                                             "Paleo SL \(sl) m (Exposed Shelves)",
+                                             "古海面 \(sl) m（大陸棚露出）"))
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Color(hex: 0x60A5FA))
+                    } else {
+                        Text(state.l10n.pick("호모 사피엔스 계통지리 · Y-DNA & mtDNA",
+                                             "Homo sapiens Phylogeography · Y-DNA & mtDNA",
+                                             "ホモ・サピエンス系統地理・Y-DNA & mtDNA"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if !compactFont && state.lineageViewMode != .globalOnly {
+                    HStack(spacing: 8) {
+                        HStack(spacing: 3) {
+                            Circle().fill(Color(hex: 0x3B82F6)).frame(width: 6, height: 6)
+                            Text("Ahn(♂) Y: O-F8*").font(.system(size: 9.5, weight: .semibold))
+                        }
+                        HStack(spacing: 3) {
+                            Circle().fill(Color(hex: 0xF43F5E)).frame(width: 6, height: 6)
+                            Text("Ahn(♂) mt: M7a1a").font(.system(size: 9.5, weight: .semibold))
+                        }
+                        HStack(spacing: 3) {
+                            Circle().fill(Color(hex: 0x10B981)).frame(width: 6, height: 6)
+                            Text("Lee(♀) mt: Y1").font(.system(size: 9.5, weight: .semibold))
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color(hex: 0xFBBF24).opacity(0.35), lineWidth: 0.8))
+                }
+
+                if !compactFont { continentStyleLegend }
+            } else if let fStage = CosmicCatalog.futureStageInfo(at: state.cosmicTimeGa, lang: state.lang) {
+                let fCol = Color(hex: fStage.hex)
+                HStack(spacing: 5) {
+                    Circle().fill(fCol).frame(width: 6, height: 6)
+                    Text(fStage.badge)
+                        .font(.system(size: compactFont ? 9.5 : 10.5, weight: .bold))
+                        .foregroundStyle(fCol)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(fCol.opacity(0.16), in: Capsule())
+
+                Text(CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang))
+                    .font(.system(size: compactFont ? 19 : 24, weight: .semibold))
+                    .monospacedDigit()
+
+                Text(fStage.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(fCol)
+
+                Text(fStage.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.primary.opacity(0.9))
+                    .frame(maxWidth: maxTextWidth, alignment: .leading)
+
+                if !compactFont { continentStyleLegend }
+            } else {
+                if let moodBadge = state.cosmicMood.badge(state.lang) {
+                    HStack(spacing: 5) {
+                        Circle().fill(accentColor).frame(width: 6, height: 6)
+                        Text(moodBadge)
+                            .font(.system(size: compactFont ? 9.5 : 10.5, weight: .semibold))
+                            .foregroundStyle(accentColor)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(accentColor.opacity(0.14), in: Capsule())
+                }
+
+                Text(CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang))
+                    .font(.system(size: compactFont ? 22 : 28, weight: .semibold))
+                    .monospacedDigit()
+
+                if state.isVerifiedPlateRange {
+                    let period = GeoCatalog.period(at: state.timeMa)
+                    let event = GeoCatalog.event(at: state.timeMa)
+                    Text("\(Int(state.timeMa.rounded())) Ma · \(period.name(state.lang)) · \(period.era(state.lang))")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text(event.text(state.lang))
+                        .font(.caption)
+                        .foregroundStyle(.primary.opacity(0.9))
+                        .frame(maxWidth: maxTextWidth, alignment: .leading)
+
+                    if !compactFont {
+                        continentStyleLegend
+                            .padding(.top, 3)
+                    }
+                } else {
+                    let m = CosmicCatalog.nearestMilestone(to: state.cosmicTimeGa)
+                    Text("\(CosmicCatalog.shortGaTag(state.cosmicTimeGa)) · \(m.title(state.lang))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(m.detail(state.lang))
+                        .font(.caption)
+                        .foregroundStyle(.primary.opacity(0.9))
+                        .frame(maxWidth: maxTextWidth, alignment: .leading)
+                }
+            }
+        }
+        .padding(.horizontal, compactFont ? 11 : 14)
+        .padding(.vertical, compactFont ? 8 : 10)
+        .dimensionalFrostedGlass(cornerRadius: 16, palette: activeGlassPalette, isDark: effectiveDark, elevated: false)
+    }
+
+    @ViewBuilder
+    private var plantedFlagBanner: some View {
+        if state.mode == .drift && state.isVerifiedPlateRange && state.cosmicScale < 0.15 && state.showCapitals && !state.plantedCapitals.isEmpty,
+           let lastIdx = state.plantedCapitals.last {
+            let cap = state.dataset.capitals[lastIdx]
+            let ll = state.dataset.capitalLatLon(index: lastIdx, at: state.timeMa)
+            HStack(spacing: 10) {
+                Image(platformImage: state.dataset.croppedFlag(index: lastIdx))
+                    .resizable()
+                    .frame(width: 22, height: 16)
+                    .clipShape(RoundedRectangle(cornerRadius: 2.5))
+                Text(state.l10n.followText(
+                    count: state.plantedCapitals.count,
+                    capital: cap.capitalName(state.lang),
+                    coords: formatLatLon(ll.lat, ll.lon)
+                ))
+                .font(.callout.monospacedDigit())
+                .lineLimit(1)
+                Button(state.l10n.clearFlags) { state.clearFlags() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 8)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+        }
+    }
+
+    @ViewBuilder
+    private var globeCursorReadout: some View {
+        if state.mode == .globe && !state.cursorReadout.isEmpty {
+            Text(state.cursorReadout)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(.ultraThinMaterial, in: Capsule())
+                .allowsHitTesting(false)
+        }
+    }
+
+    // MARK: - iOS / iPadOS / Foldable iPhone Floating Glass Controls
+
+    #if os(iOS)
+    private func iosTopBar(isCompactPhone: Bool, isFullPad: Bool) -> some View {
+        let l10n = state.l10n
+        return HStack(spacing: isCompactPhone ? 6 : 8) {
+            if isCompactPhone {
+                if state.mode == .drift {
+                    Button {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                            state.showMobileTimeRail.toggle()
+                        }
+                        PlatformHaptics.alignment()
+                    } label: {
+                        Image(systemName: "clock.arrow.2.circlepath")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(state.showMobileTimeRail ? Color.white : Color.primary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(state.showMobileTimeRail ? accentColor : Color.primary.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        state.mode = (state.mode == .drift) ? .globe : .drift
+                    }
+                    PlatformHaptics.alignment()
+                } label: {
+                    Text(state.mode == .drift ? l10n.pick("대륙", "Drift", "大陸") : l10n.pick("격자", "Globe", "格子"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                if state.mode == .drift {
+                    Button {
+                        if state.cosmicScale > 0.35 { state.returnToEarth() }
+                        else { state.startGenesisDescent() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: state.cosmicScale > 0.35 ? "globe.asia.australia.fill" : "sparkles")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(state.cosmicScale > 0.35
+                                 ? l10n.pick("지구", "Earth", "地球")
+                                 : l10n.pick("태초→종말", "Big Bang", "太古→終焉"))
+                                .font(.system(size: 11.5, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(accentColor.opacity(0.22), in: Capsule())
+                        .foregroundStyle(accentColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer(minLength: 2)
+
+                Button {
+                    state.showSearch.toggle()
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(7)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $state.showSearch, arrowEdge: .top) {
+                    CapitalSearchPopover(state: state)
+                }
+
+                Menu {
+                    Button { state.exportHighResPNG() } label: {
+                        Label(l10n.exportPNG, systemImage: "square.and.arrow.up")
+                    }
+                    Button { state.showInspector = true } label: {
+                        Label(l10n.infoTitle, systemImage: "info.circle")
+                    }
+                    Divider()
+                    Menu(l10n.clouds) {
+                        cloudPresetRow(.subtle, label: l10n.cloudsSubtle)
+                        cloudPresetRow(.vivid, label: l10n.cloudsVivid)
+                        cloudPresetRow(.off, label: l10n.cloudsOff)
+                        Divider()
+                        Button { state.atmosphereOn.toggle() } label: {
+                            HStack {
+                                Text(l10n.atmosphere)
+                                if state.atmosphereOn { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                    Button { state.autoRotate.toggle() } label: {
+                        Label(l10n.spin, systemImage: state.autoRotate ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath")
+                    }
+                    Button { state.showGraticule.toggle() } label: {
+                        Label(l10n.graticule, systemImage: state.showGraticule ? "checkmark.circle.fill" : "globe")
+                    }
+                    Button { state.showCapitals.toggle() } label: {
+                        Label(l10n.capitals, systemImage: state.showCapitals ? "checkmark.circle.fill" : "mappin.and.ellipse")
+                    }
+                    Divider()
+                    Menu(state.lang.badge) {
+                        ForEach(AppLang.allCases) { l in
+                            Button { state.lang = l } label: {
+                                HStack {
+                                    Text(l.badge)
+                                    if state.lang == l { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    }
+                    Menu(l10n.themeTitle) {
+                        themeMenuItem(.system, label: l10n.themeSystem)
+                        themeMenuItem(.light, label: l10n.themeLight)
+                        themeMenuItem(.dark, label: l10n.themeDark)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(7)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                }
+            } else {
+                // UNFOLDED FOLDABLE iPHONE & FULL iPAD TOP BAR
+                Picker("", selection: $state.mode) {
+                    Text(l10n.modeDrift).tag(AppMode.drift)
+                    Text(l10n.modeGlobe).tag(AppMode.globe)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: isFullPad ? 200 : 148)
+
+                if state.mode == .drift {
+                    Button {
+                        if state.cosmicScale > 0.35 { state.returnToEarth() }
+                        else { state.startGenesisDescent() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: state.cosmicScale > 0.35 ? "globe.asia.australia.fill" : "sparkles")
+                            Text(state.cosmicScale > 0.35
+                                 ? l10n.pick("지구", "Earth", "地球")
+                                 : l10n.pick("태초→종말", "Big Bang→End", "太古→終焉"))
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(accentColor.opacity(0.18), in: Capsule())
+                        .foregroundStyle(accentColor)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        if state.rightPanelTab == .future {
+                            state.selectFutureScenario(.present)
+                            withAnimation(.easeInOut(duration: 0.2)) { state.rightPanelTab = .timeline }
+                        } else {
+                            state.openFutureClimateTab()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: state.futureScenario.isIceAge ? "snowflake" : "thermometer.sun.fill")
+                                .foregroundStyle(state.futureScenario != .present ? Color(hex: state.futureScenario.accentHex) : .primary)
+                            if isFullPad {
+                                Text(l10n.pick("미래 기후", "Future", "未来気候"))
+                                    .font(.caption.weight(.semibold))
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(state.rightPanelTab == .future ? Color.primary.opacity(0.14) : Color.primary.opacity(0.06), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        if state.rightPanelTab == .lineage {
+                            state.lineagePlaying = false
+                            withAnimation(.easeInOut(duration: 0.2)) { state.rightPanelTab = .timeline }
+                        } else {
+                            state.openHumanLineageTab()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "point.3.connected.trianglepath.dotted")
+                                .foregroundStyle(state.rightPanelTab == .lineage ? Color(hex: 0x38BDF8) : .primary)
+                            if isFullPad {
+                                Text(l10n.pick("인류 계통", "Lineage", "人類系統"))
+                                    .font(.caption.weight(.semibold))
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(state.rightPanelTab == .lineage ? Color.primary.opacity(0.14) : Color.primary.opacity(0.06), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+                            state.showCosmicTimeline.toggle()
+                        }
+                        PlatformHaptics.alignment()
+                    } label: {
+                        Image(systemName: "sidebar.right")
+                            .foregroundStyle(state.showCosmicTimeline ? accentColor : .primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(Color.primary.opacity(0.07), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    state.showSearch.toggle()
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .padding(6)
+                        .background(Color.primary.opacity(0.07), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $state.showSearch, arrowEdge: .top) {
+                    CapitalSearchPopover(state: state)
+                }
+
+                Button {
+                    state.exportHighResPNG()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .padding(6)
+                        .background(Color.primary.opacity(0.07), in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    state.showInspector = true
+                } label: {
+                    Image(systemName: "info.circle")
+                        .padding(6)
+                        .background(Color.primary.opacity(0.07), in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Menu {
+                    ForEach(AppLang.allCases) { l in
+                        Button { state.lang = l } label: {
+                            HStack {
+                                Text(l.badge)
+                                if state.lang == l { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                    Divider()
+                    Menu(l10n.themeTitle) {
+                        themeMenuItem(.system, label: l10n.themeSystem)
+                        themeMenuItem(.light, label: l10n.themeLight)
+                        themeMenuItem(.dark, label: l10n.themeDark)
+                    }
+                } label: {
+                    Text(state.lang.badge)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Color.primary.opacity(0.07), in: Capsule())
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .dimensionalFrostedCapsule(palette: activeGlassPalette, isDark: effectiveDark, elevated: true)
+    }
+
+    private var iosCompactEraHud: some View {
+        let title: String
+        let subtitle: String
+        let tint: Color
+
+        if state.cosmicScale > 0.35 {
+            let tier = state.activeScaleTier
+            title = CosmicScaleCatalog.formatPhysicalSpan(s: state.cosmicScale, lang: state.lang)
+            subtitle = "TIER \(tier.id + 1)/8 · \(tier.name(state.lang))"
+            tint = Color(hex: tier.accentHex)
+        } else if state.futureScenario != .present {
+            let sc = state.futureScenario
+            title = sc.title(state.lang)
+            subtitle = "ΔSL \(sc.seaLevelLabel) · ΔT \(sc.tempDeltaLabel)"
+            tint = Color(hex: sc.accentHex)
+        } else if state.isLineageActive {
+            title = HumanLineageCatalog.formatKya(state.lineageTimeKya, lang: state.lang)
+            subtitle = state.lineageViewMode.label(state.lang)
+            tint = Color(hex: 0x38BDF8)
+        } else if let fStage = CosmicCatalog.futureStageInfo(at: state.cosmicTimeGa, lang: state.lang) {
+            title = CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang)
+            subtitle = fStage.title
+            tint = Color(hex: fStage.hex)
+        } else if state.isVerifiedPlateRange {
+            let period = GeoCatalog.period(at: state.timeMa)
+            title = CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang)
+            subtitle = "\(Int(state.timeMa.rounded())) Ma · \(period.name(state.lang))"
+            tint = accentColor
+        } else {
+            let m = CosmicCatalog.nearestMilestone(to: state.cosmicTimeGa)
+            title = CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang)
+            subtitle = m.title(state.lang)
+            tint = accentColor
+        }
+
+        return HStack(spacing: 8) {
+            Circle().fill(tint).frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold).monospacedDigit())
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .dimensionalFrostedGlass(cornerRadius: 14, palette: activeGlassPalette, isDark: effectiveDark, elevated: false)
+    }
+
+    private var iosCompactBottomBar: some View {
+        let l10n = state.l10n
+        let inSpace = (state.mode == .drift && state.cosmicScale > 0.35)
+        let speeds: [Double] = [0.5, 1.0, 2.0, 4.0]
+        let nextSpeed: Double = {
+            if let idx = speeds.firstIndex(of: state.speed) {
+                return speeds[(idx + 1) % speeds.count]
+            }
+            return 1.0
+        }()
+        let styles = ContinentStyle.allCases
+        let nextStyle: ContinentStyle = {
+            if let idx = styles.firstIndex(of: state.continentStyle) {
+                return styles[(idx + 1) % styles.count]
+            }
+            return .relief
+        }()
+
+        return HStack(spacing: 7) {
+            if state.mode == .drift {
+                Button {
+                    if inSpace { state.toggleGenesisDescent() }
+                    else { state.togglePlay() }
+                    PlatformHaptics.alignment()
+                } label: {
+                    Image(systemName: state.isPlayingForward ? "pause.fill" : "play.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .frame(width: 34, height: 32)
+                        .background(inSpace ? (effectiveDark ? Color(hex: 0xF472B6) : Color(hex: 0xC2185B))
+                                            : (effectiveDark ? Color.white : Color.black),
+                                    in: Capsule())
+                        .foregroundStyle(inSpace ? Color.white : (effectiveDark ? Color.black : Color.white))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    state.startFromBigBang()
+                    PlatformHaptics.alignment()
+                } label: {
+                    Image(systemName: "backward.end.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .background(Color.primary.opacity(0.09), in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    state.speed = nextSpeed
+                    PlatformHaptics.alignment()
+                } label: {
+                    Text(state.speed == 0.5 ? "0.5×" : "\(Int(state.speed))×")
+                        .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.09), in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                if !inSpace {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            state.continentStyle = nextStyle
+                        }
+                        PlatformHaptics.alignment()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: state.continentStyle.sfSymbol)
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(state.continentStyle.shortLabel(state.lang))
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.09), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer(minLength: 2)
+
+                Button {
+                    state.showCompactDrawer = true
+                    PlatformHaptics.alignment()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "rectangle.stack.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(l10n.pick("탐험 패널", "Explore", "探索"))
+                            .font(.system(size: 11.5, weight: .bold))
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: 9.5, weight: .bold))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(accentColor, in: Capsule())
+                    .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+            } else {
+                // Present-day Grid Globe compact controls
+                ForEach(GlobeResolution.allCases) { res in
+                    pillToggle(title: res.label, active: state.globeResolution == res) { state.globeResolution = res }
+                }
+                Spacer(minLength: 4)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        state.continentStyle = nextStyle
+                    }
+                    PlatformHaptics.alignment()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: state.continentStyle.sfSymbol)
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(state.continentStyle.shortLabel(state.lang))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(accentColor, in: Capsule())
+                    .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .dimensionalFrostedCapsule(palette: activeGlassPalette, isDark: effectiveDark, elevated: true)
+    }
+    #endif
 
     @ViewBuilder
     private var continentStyleLegend: some View {
@@ -541,7 +1178,7 @@ struct ContentView: View {
                     withAnimation(.easeInOut(duration: 0.16)) {
                         state.continentStyle = style
                     }
-                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                    PlatformHaptics.alignment()
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: style.sfSymbol)
@@ -724,7 +1361,9 @@ struct ContentView: View {
                         .padding(.vertical, 4)
                         .background(state.cloudPreset != .off ? Color.primary.opacity(0.14) : Color.clear, in: Capsule())
                     }
+                    #if os(macOS)
                     .menuStyle(.borderlessButton)
+                    #endif
                     .fixedSize()
 
                     pillIconToggle(title: l10n.spin, systemImage: "arrow.triangle.2.circlepath", active: state.autoRotate) { state.autoRotate.toggle() }
@@ -789,7 +1428,7 @@ struct ContentView: View {
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 10) {
-                Image(nsImage: state.dataset.croppedFlag(index: i))
+                Image(platformImage: state.dataset.croppedFlag(index: i))
                     .resizable().interpolation(.high).frame(width: 44, height: 33)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.7))

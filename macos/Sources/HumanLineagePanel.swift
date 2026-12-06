@@ -4,6 +4,7 @@ import SwiftUI
 /// & Dedicated Ahn (♂) / Lee (♀) Personal Family Lineage Exploration.
 struct HumanLineagePanel: View {
     @ObservedObject var state: AppState
+    var panelWidth: CGFloat? = 368
     @Environment(\.colorScheme) private var colorScheme
     @State private var expandedFamilySection: Bool = true
     @State private var expandedBranch: LineageFamilyBranch? = .ahnPaternalY
@@ -133,7 +134,8 @@ struct HumanLineagePanel: View {
             }
         }
         .padding(11)
-        .frame(width: 368)
+        .frame(width: panelWidth)
+        .frame(maxWidth: panelWidth == nil ? .infinity : nil)
         .dimensionalFrostedGlass(
             cornerRadius: 18,
             palette: (state.lineageFilter == .maternalMt) ? .pink : .sky,

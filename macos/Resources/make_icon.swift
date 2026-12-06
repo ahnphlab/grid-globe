@@ -5,6 +5,7 @@ import Foundation
 // Renders a 1024x1024 macOS squircle Grid Globe icon using the real orthographic stepped grid mask
 let outPath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "/tmp/AppIcon1024.png"
 let globeJSONPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : ""
+let isIOS = CommandLine.arguments.contains("--ios")
 
 struct GlobeJSON: Decodable {
     let W: Int
@@ -40,13 +41,15 @@ NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 let ctx = NSGraphicsContext.current!.cgContext
 let cs = CGColorSpaceCreateDeviceRGB()
 
-// 1. macOS squircle container
-let pad: CGFloat = 92
-let box = CGRect(x: pad, y: pad, width: CGFloat(S) - pad * 2, height: CGFloat(S) - pad * 2)
-let squircle = CGPath(roundedRect: box, cornerWidth: 192, cornerHeight: 192, transform: nil)
+// 1. Container (macOS squircle vs full-bleed opaque iOS/iPadOS canvas)
 ctx.saveGState()
-ctx.addPath(squircle)
-ctx.clip()
+if !isIOS {
+    let pad: CGFloat = 92
+    let box = CGRect(x: pad, y: pad, width: CGFloat(S) - pad * 2, height: CGFloat(S) - pad * 2)
+    let squircle = CGPath(roundedRect: box, cornerWidth: 192, cornerHeight: 192, transform: nil)
+    ctx.addPath(squircle)
+    ctx.clip()
+}
 
 // Observatory night-sky backdrop
 let bgGrad = CGGradient(
@@ -71,7 +74,7 @@ for (sx, sy, sr, sa) in stars {
 }
 
 let cx = CGFloat(S) * 0.5, cy = CGFloat(S) * 0.5
-let R: CGFloat = 318
+let R: CGFloat = isIOS ? 368 : 318
 
 // Physical-style Rayleigh outer corona glow
 let glowGrad = CGGradient(
@@ -228,6 +231,19 @@ ctx.strokeEllipse(in: globeRect)
 ctx.restoreGState()
 NSGraphicsContext.restoreGraphicsState()
 
-let data = rep.representation(using: .png, properties: [:])!
-try data.write(to: URL(fileURLWithPath: outPath))
+if isIOS, let srcCG = rep.cgImage,
+   let opaqueCtx = CGContext(data: nil, width: S, height: S, bitsPerComponent: 8, bytesPerRow: S * 4, space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
+    opaqueCtx.draw(srcCG, in: CGRect(x: 0, y: 0, width: S, height: S))
+    if let opaqueCG = opaqueCtx.makeImage() {
+        let opaqueRep = NSBitmapImageRep(cgImage: opaqueCG)
+        let data = opaqueRep.representation(using: .png, properties: [:])!
+        try data.write(to: URL(fileURLWithPath: outPath))
+    } else {
+        let data = rep.representation(using: .png, properties: [:])!
+        try data.write(to: URL(fileURLWithPath: outPath))
+    }
+} else {
+    let data = rep.representation(using: .png, properties: [:])!
+    try data.write(to: URL(fileURLWithPath: outPath))
+}
 print("Generated orthographic Grid Globe icon:", outPath)

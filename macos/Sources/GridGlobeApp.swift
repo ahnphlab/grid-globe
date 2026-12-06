@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 @main
 struct GridGlobeApp: App {
@@ -8,14 +10,18 @@ struct GridGlobeApp: App {
     var body: some Scene {
         WindowGroup("Grid Globe") {
             ContentView(state: state)
+                #if os(macOS)
                 .onAppear {
                     NSApp.setActivationPolicy(.regular)
                     NSApp.activate(ignoringOtherApps: true)
                 }
+                #endif
         }
+        #if os(macOS)
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified)
         .defaultSize(width: 1400, height: 860)
+        #endif
         .commands {
             CommandGroup(replacing: .saveItem) {
                 Button(state.l10n.exportPNG) {

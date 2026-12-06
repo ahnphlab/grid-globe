@@ -1,14 +1,14 @@
 import SwiftUI
-import AppKit
 
 /// Left vertical master timeline (-13.8 Ga Big Bang at bottom -> +5.0 Ga Red Giant at top)
 /// Combines:
 ///  1. Fixed True-Linear-Proportion Ghost Spine (left 14pt) so real relative duration is ALWAYS felt
 ///  2. Optical Zoom Funnel Ribbon linking the true linear slice into the Accordion-expanded main bar
 ///  3. Elastic Accordion Main Bar that smoothly unfolds dense eras (Earth, Proterozoic, Phanerozoic, Cenozoic)
-///  4. Precision drag scrubbing with Force Touch trackpad haptic detents
+///  4. Precision drag scrubbing with haptic detents
 struct TimeColumnView: View {
     @ObservedObject var state: AppState
+    var panelWidth: CGFloat = 204
     @Environment(\.colorScheme) private var colorScheme
     @State private var lastBoundaryHit: Int = -1
 
@@ -126,7 +126,7 @@ struct TimeColumnView: View {
                         .onEnded { _ in lastBoundaryHit = -1 }
                 )
                 .onHover { inside in
-                    if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+                    if inside { PlatformCursor.pushResizeUpDown() } else { PlatformCursor.pop() }
                 }
             }
 
@@ -137,7 +137,7 @@ struct TimeColumnView: View {
                     let chipPal: GlassPalette = (f == .cosmic) ? .sky : .pink
                     Button {
                         state.accordionFocus = f
-                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                        PlatformHaptics.alignment()
                     } label: {
                         Text(f.shortLabel(lang))
                             .font(.system(size: 9.5, weight: active ? .bold : .medium))
@@ -169,7 +169,7 @@ struct TimeColumnView: View {
             .padding(.horizontal, 4)
             .padding(.bottom, 2)
         }
-        .frame(width: 204)
+        .frame(width: panelWidth)
         .padding(.vertical, 9)
         .padding(.horizontal, 7)
         .dimensionalFrostedGlass(cornerRadius: 18, palette: pal, isDark: dark)
@@ -182,7 +182,7 @@ struct TimeColumnView: View {
             if abs(ga - kp) < tol {
                 if lastBoundaryHit != idx {
                     lastBoundaryHit = idx
-                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                    PlatformHaptics.alignment()
                 }
                 return
             }

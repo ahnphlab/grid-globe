@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 /// Loads museum natural-history era plates bundled in Resources/Data/EraPlates/
 /// Uses Retina-sized thumbnails (~280px, ~130 KB) for the card and loads full plates on-demand for the sheet.
@@ -13,14 +12,14 @@ enum EraPlateLoader {
         return nil
     }
 
-    static func thumbnail(named name: String) -> NSImage? {
+    static func thumbnail(named name: String) -> PlatformImage? {
         guard let url = plateURL(named: name) else { return nil }
         return DownsampledImageLoader.thumbnail(at: url, maxPixelSize: 280)
     }
 
-    static func fullImage(named name: String) -> NSImage? {
+    static func fullImage(named name: String) -> PlatformImage? {
         guard let url = plateURL(named: name) else { return nil }
-        return NSImage(contentsOf: url)
+        return PlatformImage.from(url: url)
     }
 }
 
@@ -48,7 +47,7 @@ struct EraFaunaCard: View {
                 ZStack {
                     Color(hex: 0xF7F5EE)
                     if let img = EraPlateLoader.thumbnail(named: sp.plateName) {
-                        Image(nsImage: img)
+                        Image(platformImage: img)
                             .resizable()
                             .aspectRatio(contentMode: .fill)
                     } else {
@@ -198,7 +197,7 @@ struct EraLifeDetailSheet: View {
                         ZStack {
                             Color(hex: 0xF7F5EE)
                             if let img = EraPlateLoader.fullImage(named: sp.plateName) {
-                                Image(nsImage: img)
+                                Image(platformImage: img)
                                     .resizable()
                                     .aspectRatio(contentMode: .fit)
                             }
@@ -271,7 +270,11 @@ struct EraLifeDetailSheet: View {
                     .padding(22)
                 }
             }
+            #if os(macOS)
             .frame(width: 620, height: 640)
+            #else
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #endif
         }
     }
 

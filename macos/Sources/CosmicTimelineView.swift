@@ -1,10 +1,10 @@
 import SwiftUI
-import AppKit
 
 /// Right-side floating frosted-glass Telescopic Cosmic & Earth Timeline Panel (-13.8 Ga -> +5.0 Ga)
 /// Faithfully integrates all 5 zoom levels from the user's TIME LINE PDF with bidirectional live sync to the Metal globe & left accordion spine.
 struct CosmicTimelinePanel: View {
     @ObservedObject var state: AppState
+    var panelWidth: CGFloat? = 368
     @Environment(\.colorScheme) private var colorScheme
 
     private var isDark: Bool { colorScheme == .dark }
@@ -143,7 +143,8 @@ struct CosmicTimelinePanel: View {
             }
         }
         .padding(12)
-        .frame(width: 368)
+        .frame(width: panelWidth)
+        .frame(maxWidth: panelWidth == nil ? .infinity : nil)
         .dimensionalFrostedGlass(cornerRadius: 18, palette: pal, isDark: dark)
     }
 
@@ -615,7 +616,7 @@ struct CosmicTimelinePanel: View {
         return Button {
             if let m = m {
                 state.selectCosmicTime(m.ga, pausePlayback: true, autoAccordion: true)
-                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                PlatformHaptics.alignment()
             }
         } label: {
             Text(label)
@@ -751,7 +752,11 @@ struct CosmicPanoramaSheet: View {
                 .padding(22)
             }
         }
+        #if os(macOS)
         .frame(width: 1060, height: 640)
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
     }
 }
 

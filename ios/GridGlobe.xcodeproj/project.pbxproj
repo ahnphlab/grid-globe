@@ -1,0 +1,350 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A2316263B7E15B03146BD144 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = E759E6F4F31651D9B20A2724 /* Localization.swift */; };
+		6C08700975C72646FDA1287B /* PlatformCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA69077B4114144689B0665 /* PlatformCompat.swift */; };
+		E74F8404DEC04785E38F33F1 /* CosmicTimelineData.swift in Sources */ = {isa = PBXBuildFile; fileRef = F185587194A9D20E22F42DF3 /* CosmicTimelineData.swift */; };
+		44CA93B67CB5D10F86C9CB33 /* CosmicScaleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = B61F3DD2390E6255690FB9D4 /* CosmicScaleData.swift */; };
+		FEFC84EAEEF0A4D93403DD07 /* FutureClimateData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50E10758972FDC01C603D757 /* FutureClimateData.swift */; };
+		D4F5AEED005A4C9DAACFAA3C /* HumanLineageData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E03D5F946C4F8D6270DF40 /* HumanLineageData.swift */; };
+		2D274AFE39420D73E2D3BCD3 /* DataModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E51AF2BE59C140BFD93BD6D /* DataModels.swift */; };
+		C52F210C408F1A84257B6AE4 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C48D5FB8276D130BB4B5CA3 /* AppState.swift */; };
+		1764D2B5EB07396ECABBD2D9 /* CosmicSceneRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15E53249B2639DE6E52DF6BB /* CosmicSceneRenderer.swift */; };
+		430007482C17D6234F5F0791 /* MetalGlobeRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B825C57245989678A7CB9582 /* MetalGlobeRenderer.swift */; };
+		2A681E7CF5EA7B0F9508785D /* MetalGlobeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8D27C6895C4ADEF61A430FC /* MetalGlobeView.swift */; };
+		6569A7856EFAE51FB2752F14 /* GlassDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B881CB837CA36E1570B535 /* GlassDesignSystem.swift */; };
+		45DD22370629BFC165F668BF /* TimeColumnView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF77921E7D31055632F8254D /* TimeColumnView.swift */; };
+		0FA378A90C215C059F22E918 /* CosmicTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0D803DB4A4D1998181A0D1 /* CosmicTimelineView.swift */; };
+		BAF02515F072B791D3CB61FA /* CosmicScalePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41C021C41BB5B7AFC08064DC /* CosmicScalePanel.swift */; };
+		2703E46559829DBFAF7AB0E5 /* FutureClimatePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F118E056C6E227BD2B0A73C5 /* FutureClimatePanel.swift */; };
+		718C593A12B3F7913BF70913 /* HumanLineagePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EE731B0A197EFD2C983246D /* HumanLineagePanel.swift */; };
+		464482CFB06E299B263FE261 /* EraFaunaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE5ADB39EA1A5B113170061 /* EraFaunaView.swift */; };
+		6A75AE2EACDF14BC06551C1F /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 596FA633DADC65DA38A0F579 /* InspectorView.swift */; };
+		8CC37F9772908938530ECA3B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68CC2FA1D8CC179C64E60AA1 /* ContentView.swift */; };
+		2D7C53B2CA5C0621D65035FC /* GridGlobeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE655BBB190E02A08137FCF /* GridGlobeApp.swift */; };
+		E3DB87B9FD3B8C54968E36BB /* Shaders.metal in Resources */ = {isa = PBXBuildFile; fileRef = 377B0028A4C286D4D1439796 /* Shaders.metal */; };
+		F1DF727CD6C441A1DD05A8D5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 60B0F048757509AEF8624737 /* Assets.xcassets */; };
+		44388326D3C40D0A60DE1FB9 /* Data in Resources */ = {isa = PBXBuildFile; fileRef = CBA2BA588C5AEFB8B8C2E21E /* Data */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		E759E6F4F31651D9B20A2724 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Localization.swift"; path = "../macos/Sources/Localization.swift"; sourceTree = "<group>"; };
+		8FA69077B4114144689B0665 /* PlatformCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlatformCompat.swift"; path = "../macos/Sources/PlatformCompat.swift"; sourceTree = "<group>"; };
+		F185587194A9D20E22F42DF3 /* CosmicTimelineData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CosmicTimelineData.swift"; path = "../macos/Sources/CosmicTimelineData.swift"; sourceTree = "<group>"; };
+		B61F3DD2390E6255690FB9D4 /* CosmicScaleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CosmicScaleData.swift"; path = "../macos/Sources/CosmicScaleData.swift"; sourceTree = "<group>"; };
+		50E10758972FDC01C603D757 /* FutureClimateData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FutureClimateData.swift"; path = "../macos/Sources/FutureClimateData.swift"; sourceTree = "<group>"; };
+		56E03D5F946C4F8D6270DF40 /* HumanLineageData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HumanLineageData.swift"; path = "../macos/Sources/HumanLineageData.swift"; sourceTree = "<group>"; };
+		0E51AF2BE59C140BFD93BD6D /* DataModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "DataModels.swift"; path = "../macos/Sources/DataModels.swift"; sourceTree = "<group>"; };
+		9C48D5FB8276D130BB4B5CA3 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AppState.swift"; path = "../macos/Sources/AppState.swift"; sourceTree = "<group>"; };
+		15E53249B2639DE6E52DF6BB /* CosmicSceneRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CosmicSceneRenderer.swift"; path = "../macos/Sources/CosmicSceneRenderer.swift"; sourceTree = "<group>"; };
+		B825C57245989678A7CB9582 /* MetalGlobeRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MetalGlobeRenderer.swift"; path = "../macos/Sources/MetalGlobeRenderer.swift"; sourceTree = "<group>"; };
+		A8D27C6895C4ADEF61A430FC /* MetalGlobeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MetalGlobeView.swift"; path = "../macos/Sources/MetalGlobeView.swift"; sourceTree = "<group>"; };
+		27B881CB837CA36E1570B535 /* GlassDesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "GlassDesignSystem.swift"; path = "../macos/Sources/GlassDesignSystem.swift"; sourceTree = "<group>"; };
+		BF77921E7D31055632F8254D /* TimeColumnView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "TimeColumnView.swift"; path = "../macos/Sources/TimeColumnView.swift"; sourceTree = "<group>"; };
+		8A0D803DB4A4D1998181A0D1 /* CosmicTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CosmicTimelineView.swift"; path = "../macos/Sources/CosmicTimelineView.swift"; sourceTree = "<group>"; };
+		41C021C41BB5B7AFC08064DC /* CosmicScalePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CosmicScalePanel.swift"; path = "../macos/Sources/CosmicScalePanel.swift"; sourceTree = "<group>"; };
+		F118E056C6E227BD2B0A73C5 /* FutureClimatePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FutureClimatePanel.swift"; path = "../macos/Sources/FutureClimatePanel.swift"; sourceTree = "<group>"; };
+		2EE731B0A197EFD2C983246D /* HumanLineagePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HumanLineagePanel.swift"; path = "../macos/Sources/HumanLineagePanel.swift"; sourceTree = "<group>"; };
+		4FE5ADB39EA1A5B113170061 /* EraFaunaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "EraFaunaView.swift"; path = "../macos/Sources/EraFaunaView.swift"; sourceTree = "<group>"; };
+		596FA633DADC65DA38A0F579 /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectorView.swift"; path = "../macos/Sources/InspectorView.swift"; sourceTree = "<group>"; };
+		68CC2FA1D8CC179C64E60AA1 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ContentView.swift"; path = "../macos/Sources/ContentView.swift"; sourceTree = "<group>"; };
+		EBE655BBB190E02A08137FCF /* GridGlobeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "GridGlobeApp.swift"; path = "../macos/Sources/GridGlobeApp.swift"; sourceTree = "<group>"; };
+		377B0028A4C286D4D1439796 /* Shaders.metal */ = {isa = PBXFileReference; lastKnownFileType = text; name = "Shaders.metal"; path = "../macos/Sources/Shaders.metal"; sourceTree = "<group>"; };
+		60B0F048757509AEF8624737 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CBA2BA588C5AEFB8B8C2E21E /* Data */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Data; path = Resources/Data; sourceTree = "<group>"; };
+		90985F718AE48DE7FC668E81 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5DCFC21E549587C88E959B33 /* Grid Globe.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Grid Globe.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C11A42D64C26134454A27117 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		057F5E1CB06CD07D0082D720 = {
+			isa = PBXGroup;
+			children = (
+				E43FD3B7DEE27763C1A8667A /* Shared Sources */,
+				3F59512E5A3E11794B78CFC8 /* iOS */,
+				A2BA9F437E8AA84F26E3AF74 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E43FD3B7DEE27763C1A8667A /* Shared Sources */ = {
+			isa = PBXGroup;
+			children = (
+				E759E6F4F31651D9B20A2724 /* Localization.swift */,
+				8FA69077B4114144689B0665 /* PlatformCompat.swift */,
+				F185587194A9D20E22F42DF3 /* CosmicTimelineData.swift */,
+				B61F3DD2390E6255690FB9D4 /* CosmicScaleData.swift */,
+				50E10758972FDC01C603D757 /* FutureClimateData.swift */,
+				56E03D5F946C4F8D6270DF40 /* HumanLineageData.swift */,
+				0E51AF2BE59C140BFD93BD6D /* DataModels.swift */,
+				9C48D5FB8276D130BB4B5CA3 /* AppState.swift */,
+				15E53249B2639DE6E52DF6BB /* CosmicSceneRenderer.swift */,
+				B825C57245989678A7CB9582 /* MetalGlobeRenderer.swift */,
+				A8D27C6895C4ADEF61A430FC /* MetalGlobeView.swift */,
+				27B881CB837CA36E1570B535 /* GlassDesignSystem.swift */,
+				BF77921E7D31055632F8254D /* TimeColumnView.swift */,
+				8A0D803DB4A4D1998181A0D1 /* CosmicTimelineView.swift */,
+				41C021C41BB5B7AFC08064DC /* CosmicScalePanel.swift */,
+				F118E056C6E227BD2B0A73C5 /* FutureClimatePanel.swift */,
+				2EE731B0A197EFD2C983246D /* HumanLineagePanel.swift */,
+				4FE5ADB39EA1A5B113170061 /* EraFaunaView.swift */,
+				596FA633DADC65DA38A0F579 /* InspectorView.swift */,
+				68CC2FA1D8CC179C64E60AA1 /* ContentView.swift */,
+				EBE655BBB190E02A08137FCF /* GridGlobeApp.swift */,
+				377B0028A4C286D4D1439796 /* Shaders.metal */,
+			);
+			name = "Shared Sources";
+			sourceTree = "<group>";
+		};
+		3F59512E5A3E11794B78CFC8 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				90985F718AE48DE7FC668E81 /* Info.plist */,
+				60B0F048757509AEF8624737 /* Assets.xcassets */,
+				CBA2BA588C5AEFB8B8C2E21E /* Data */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		A2BA9F437E8AA84F26E3AF74 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5DCFC21E549587C88E959B33 /* Grid Globe.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		07021FD928762EC7A8EA174A /* GridGlobe */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BD6A7F1F71DC6A172C2533CA /* Build configuration list for PBXNativeTarget "GridGlobe" */;
+			buildPhases = (
+				25376131577C9EDF017220DD /* Sources */,
+				C11A42D64C26134454A27117 /* Frameworks */,
+				92B25C29F6B03ED87CA69CD4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GridGlobe;
+			productName = "Grid Globe";
+			productReference = 5DCFC21E549587C88E959B33 /* Grid Globe.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		BD9272A71AD95805F7724493 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					07021FD928762EC7A8EA174A = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 79BD3FC8D20FB6A7570518DB /* Build configuration list for PBXProject "GridGlobe" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ko,
+				ja,
+				Base,
+			);
+			mainGroup = 057F5E1CB06CD07D0082D720;
+			productRefGroup = A2BA9F437E8AA84F26E3AF74 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				07021FD928762EC7A8EA174A /* GridGlobe */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		92B25C29F6B03ED87CA69CD4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E3DB87B9FD3B8C54968E36BB /* Shaders.metal in Resources */,
+				F1DF727CD6C441A1DD05A8D5 /* Assets.xcassets in Resources */,
+				44388326D3C40D0A60DE1FB9 /* Data in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		25376131577C9EDF017220DD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A2316263B7E15B03146BD144 /* Localization.swift in Sources */,
+				6C08700975C72646FDA1287B /* PlatformCompat.swift in Sources */,
+				E74F8404DEC04785E38F33F1 /* CosmicTimelineData.swift in Sources */,
+				44CA93B67CB5D10F86C9CB33 /* CosmicScaleData.swift in Sources */,
+				FEFC84EAEEF0A4D93403DD07 /* FutureClimateData.swift in Sources */,
+				D4F5AEED005A4C9DAACFAA3C /* HumanLineageData.swift in Sources */,
+				2D274AFE39420D73E2D3BCD3 /* DataModels.swift in Sources */,
+				C52F210C408F1A84257B6AE4 /* AppState.swift in Sources */,
+				1764D2B5EB07396ECABBD2D9 /* CosmicSceneRenderer.swift in Sources */,
+				430007482C17D6234F5F0791 /* MetalGlobeRenderer.swift in Sources */,
+				2A681E7CF5EA7B0F9508785D /* MetalGlobeView.swift in Sources */,
+				6569A7856EFAE51FB2752F14 /* GlassDesignSystem.swift in Sources */,
+				45DD22370629BFC165F668BF /* TimeColumnView.swift in Sources */,
+				0FA378A90C215C059F22E918 /* CosmicTimelineView.swift in Sources */,
+				BAF02515F072B791D3CB61FA /* CosmicScalePanel.swift in Sources */,
+				2703E46559829DBFAF7AB0E5 /* FutureClimatePanel.swift in Sources */,
+				718C593A12B3F7913BF70913 /* HumanLineagePanel.swift in Sources */,
+				464482CFB06E299B263FE261 /* EraFaunaView.swift in Sources */,
+				6A75AE2EACDF14BC06551C1F /* InspectorView.swift in Sources */,
+				8CC37F9772908938530ECA3B /* ContentView.swift in Sources */,
+				2D7C53B2CA5C0621D65035FC /* GridGlobeApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		901295E74F795E30A9E6A12E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		641D25D47ECE131F5AE99B61 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		32CB17BBEC83B89EC95E1ED5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ahnphlab.grid-globe.ios;
+				PRODUCT_MODULE_NAME = GridGlobe;
+				PRODUCT_NAME = "Grid Globe";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		46B9A9CAA5EC19444441354D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ahnphlab.grid-globe.ios;
+				PRODUCT_MODULE_NAME = GridGlobe;
+				PRODUCT_NAME = "Grid Globe";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		79BD3FC8D20FB6A7570518DB /* Build configuration list for PBXProject "GridGlobe" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				901295E74F795E30A9E6A12E /* Debug */,
+				641D25D47ECE131F5AE99B61 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BD6A7F1F71DC6A172C2533CA /* Build configuration list for PBXNativeTarget "GridGlobe" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				32CB17BBEC83B89EC95E1ED5 /* Debug */,
+				46B9A9CAA5EC19444441354D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = BD9272A71AD95805F7724493 /* Project object */;
+}

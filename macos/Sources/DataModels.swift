@@ -1,5 +1,4 @@
 import Foundation
-import AppKit
 import ImageIO
 import Compression
 import simd
@@ -75,14 +74,14 @@ struct FlatMapItem: Identifiable {
 /// Decodes large PNG/JPG maps and museum plates directly at target thumbnail pixels,
 /// cutting peak image memory by 85–95% with crisp Retina quality.
 enum DownsampledImageLoader {
-    private static let thumbCache: NSCache<NSString, NSImage> = {
-        let c = NSCache<NSString, NSImage>()
+    private static let thumbCache: NSCache<NSString, PlatformImage> = {
+        let c = NSCache<NSString, PlatformImage>()
         c.countLimit = 48
         c.totalCostLimit = 24 * 1024 * 1024 // <= 24 MB hard ceiling
         return c
     }()
 
-    static func thumbnail(at url: URL, maxPixelSize: Int) -> NSImage? {
+    static func thumbnail(at url: URL, maxPixelSize: Int) -> PlatformImage? {
         let key = "\(url.path)#\(maxPixelSize)" as NSString
         if let hit = thumbCache.object(forKey: key) { return hit }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
@@ -97,7 +96,7 @@ enum DownsampledImageLoader {
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else {
             return nil
         }
-        let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        let img = PlatformImage.from(cgImage: cg, pointSize: CGSize(width: cg.width, height: cg.height))
         let cost = cg.bytesPerRow * cg.height
         thumbCache.setObject(img, forKey: key, cost: cost)
         return img
@@ -128,7 +127,7 @@ final class GridGlobeDataset {
     let capMaxT: Int
     let capPositions: [Int16] // interleaved lat*100, lon*100 for each cap & each Myr
     private(set) var borders: [[[Double]]]
-    let flagsImage: NSImage
+    let flagsImage: PlatformImage
     let flagsCGImage: CGImage
 
     let globeW: Int
@@ -223,8 +222,8 @@ final class GridGlobeDataset {
         self.borders = try dec.decode([[[Double]]].self, from: bData)
 
         let flagsURL = resURL.appendingPathComponent("drift/flags.png")
-        guard let img = NSImage(contentsOf: flagsURL),
-              let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        guard let img = PlatformImage.from(url: flagsURL),
+              let cg = img.cgImageValue else {
             throw NSError(domain: "GridGlobe", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to load flags.png"])
         }
         self.flagsImage = img
@@ -523,13 +522,13 @@ final class GridGlobeDataset {
         return (la0 + (la1 - la0) * f, lo)
     }
 
-    func croppedFlag(index i: Int) -> NSImage {
+    func croppedFlag(index i: Int) -> PlatformImage {
         let cols = 16, fw = 48, fh = 36
         let col = i % cols
         let row = i / cols
         let rect = CGRect(x: col * fw, y: row * fh, width: fw, height: fh)
         guard let sub = flagsCGImage.cropping(to: rect) else { return flagsImage }
-        return NSImage(cgImage: sub, size: NSSize(width: fw, height: fh))
+        return PlatformImage.from(cgImage: sub, pointSize: CGSize(width: fw, height: fh))
     }
 
     func mapURL(stem: String, ext: String) -> URL {

@@ -1,5 +1,7 @@
 import SwiftUI
 import MetalKit
+
+#if os(macOS)
 import AppKit
 
 final class InteractiveMTKView: MTKView {
@@ -112,7 +114,6 @@ final class InteractiveMTKView: MTKView {
 
     override func scrollWheel(with event: NSEvent) {
         guard let renderer = renderer else { return }
-        // Natural trackpad two-finger scroll or mouse wheel zooms smoothly
         let dy = event.hasPreciseScrollingDeltas ? Double(event.scrollingDeltaY) * 0.0045 : Double(event.scrollingDeltaY) * 0.035
         renderer.zoom(factor: exp(-dy))
     }
@@ -133,16 +134,16 @@ final class InteractiveMTKView: MTKView {
                     state.togglePlay()
                 }
                 return
-            case 126: // Up arrow -> closer to present
+            case 126:
                 state.stepTime(by: -1)
                 return
-            case 125: // Down arrow -> deeper in past
+            case 125:
                 state.stepTime(by: 1)
                 return
-            case 116: // PageUp
+            case 116:
                 state.stepTime(by: -10)
                 return
-            case 121: // PageDown
+            case 121:
                 state.stepTime(by: 10)
                 return
             default:
@@ -165,7 +166,6 @@ struct MetalGlobeView: NSViewRepresentable {
         let view = InteractiveMTKView(frame: .zero, device: renderer?.device)
         view.colorPixelFormat = .bgra8Unorm
         if renderer?.usesMemorylessMSAA == true {
-            // Apple Silicon TBDR path: MetalGlobeRenderer owns zero-RAM `.memoryless` 4x MSAA Color + Depth tiles!
             view.sampleCount = 1
             view.depthStencilPixelFormat = .invalid
         } else {
@@ -198,3 +198,163 @@ struct MetalGlobeView: NSViewRepresentable {
         }
     }
 }
+
+#elseif os(iOS)
+import UIKit
+
+/// Native 120 Hz ProMotion Multi-Touch Metal Canvas for iPad, Foldable iPhone (Folded/Unfolded), & iPhone!
+final class TouchMTKView: MTKView, UIGestureRecognizerDelegate {
+    var renderer: MetalGlobeRenderer?
+    var state: AppState?
+    private var lastPanPoint: CGPoint = .zero
+    private var lastPinchScale: CGFloat = 1.0
+
+    func installGestures() {
+        isMultipleTouchEnabled = true
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.maximumNumberOfTouches = 2
+        pan.delegate = self
+        addGestureRecognizer(pan)
+
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        pinch.delegate = self
+        addGestureRecognizer(pinch)
+
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        addGestureRecognizer(doubleTap)
+
+        let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
+        singleTap.numberOfTapsRequired = 1
+        singleTap.require(toFail: doubleTap)
+        addGestureRecognizer(singleTap)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return (gestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer is UIPinchGestureRecognizer)
+            || (gestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer)
+    }
+
+    @objc private func handlePan(_ g: UIPanGestureRecognizer) {
+        guard let renderer = renderer, bounds.height > 0 else { return }
+        let pt = g.location(in: self)
+        switch g.state {
+        case .began:
+            lastPanPoint = pt
+            renderer.isDragging = true
+            renderer.velLon = 0
+            renderer.velLat = 0
+            if state?.hoveredCapital != nil { state?.hoveredCapital = nil }
+        case .changed:
+            let dx = Double(pt.x - lastPanPoint.x)
+            let dy = Double(pt.y - lastPanPoint.y)
+            lastPanPoint = pt
+            let distFactor = min(3.4, max(0.35, renderer.dist - 1.0))
+            let k = 66.0 / Double(bounds.height) * distFactor
+            renderer.velLon = -dx * k
+            renderer.velLat = dy * k
+            renderer.lonDeg += renderer.velLon
+            renderer.latDeg = max(-89.5, min(89.5, renderer.latDeg + renderer.velLat))
+            renderer.markDirty()
+        case .ended, .cancelled, .failed:
+            renderer.isDragging = false
+            renderer.markDirty()
+        default:
+            break
+        }
+    }
+
+    @objc private func handlePinch(_ g: UIPinchGestureRecognizer) {
+        guard let renderer = renderer else { return }
+        switch g.state {
+        case .began:
+            lastPinchScale = g.scale
+            renderer.markDirty()
+        case .changed:
+            let ratio = Double(max(0.5, min(2.0, lastPinchScale / max(0.01, g.scale))))
+            lastPinchScale = g.scale
+            renderer.zoom(factor: pow(ratio, 1.25))
+        case .ended, .cancelled:
+            lastPinchScale = 1.0
+        default:
+            break
+        }
+    }
+
+    @objc private func handleSingleTap(_ g: UITapGestureRecognizer) {
+        guard let renderer = renderer, let state = state else { return }
+        let pt = g.location(in: self)
+        if let idx = renderer.pickCapital(at: pt, in: bounds.size) {
+            if state.mode == .drift {
+                state.togglePlant(index: idx)
+            }
+            state.hoveredCapital = idx
+            state.hoverPoint = pt
+        } else {
+            state.hoveredCapital = nil
+        }
+        renderer.markDirty()
+    }
+
+    @objc private func handleDoubleTap(_ g: UITapGestureRecognizer) {
+        renderer?.resetZoomOrZoomIn()
+        PlatformHaptics.alignment()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if let maxHz = window?.windowScene?.screen.maximumFramesPerSecond {
+            let clamped = max(60, min(120, maxHz))
+            preferredFramesPerSecond = clamped
+            renderer?.nativeMaxHz = clamped
+        }
+    }
+}
+
+struct MetalGlobeView: UIViewRepresentable {
+    let state: AppState
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(state: state)
+    }
+
+    func makeUIView(context: Context) -> TouchMTKView {
+        let renderer = context.coordinator.renderer
+        let view = TouchMTKView(frame: .zero, device: renderer?.device)
+        view.colorPixelFormat = .bgra8Unorm
+        if renderer?.usesMemorylessMSAA == true {
+            view.sampleCount = 1
+            view.depthStencilPixelFormat = .invalid
+        } else {
+            view.sampleCount = 4
+            view.depthStencilPixelFormat = .depth32Float
+        }
+        let sceneMaxHz = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.maximumFramesPerSecond ?? 120
+        let clampedHz = max(60, min(120, sceneMaxHz))
+        view.preferredFramesPerSecond = clampedHz
+        view.enableSetNeedsDisplay = false
+        view.isPaused = false
+        view.isOpaque = true
+
+        view.renderer = renderer
+        view.state = state
+        view.delegate = renderer
+        view.installGestures()
+        renderer?.nativeMaxHz = clampedHz
+        renderer?.mtkView = view
+        return view
+    }
+
+    func updateUIView(_ uiView: TouchMTKView, context: Context) {
+    }
+
+    @MainActor
+    final class Coordinator {
+        let renderer: MetalGlobeRenderer?
+        init(state: AppState) {
+            self.renderer = MetalGlobeRenderer(state: state)
+        }
+    }
+}
+#endif

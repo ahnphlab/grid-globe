@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 // MARK: - Luminous Sky-Blue & Rose-Pink Optical Glass Palettes
 
@@ -441,7 +440,7 @@ struct LiquidGlassScrubber: View {
             )
             .onHover { inside in
                 isHovering = inside
-                if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                if inside { PlatformCursor.pushPointingHand() } else { PlatformCursor.pop() }
             }
         }
         .frame(height: max(22, dropletDiameter + 5))

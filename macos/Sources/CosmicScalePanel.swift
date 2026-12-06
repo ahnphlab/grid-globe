@@ -1,12 +1,13 @@
 import SwiftUI
-import AppKit
 
 /// Unified Right-Side Floating Column Hosting:
-///  - Top Segment Switcher: [ 우주 스케일 · 천문 발견 | 지구 연대기 ]
-///  - Active Panel: CosmicScalePanel (Astronomical Facts & Discoveries) OR CosmicTimelinePanel (5-Tier TIME LINE)
+///  - Top Segment Switcher: [ 우주 | 연대기 | 미래기후 | 인류계통 ]
+///  - Active Panel: CosmicScalePanel / CosmicTimelinePanel / FutureClimatePanel / HumanLineagePanel
 ///  - Bottom Museum Specimen Frame: EraFaunaCard (stays harmoniously anchored at bottom)
 struct CosmicRightColumnView: View {
     @ObservedObject var state: AppState
+    var panelWidth: CGFloat? = 368
+    var showFaunaCard: Bool = true
     @Environment(\.colorScheme) private var colorScheme
 
     private var isDark: Bool {
@@ -46,27 +47,34 @@ struct CosmicRightColumnView: View {
                         label: l10n.pick("인류계통", "Lineage", "人類系統"))
             }
             .padding(4)
-            .frame(width: 368)
+            .frame(width: panelWidth)
+            .frame(maxWidth: panelWidth == nil ? .infinity : nil)
             .dimensionalFrostedGlass(cornerRadius: 13, palette: headerPalette, isDark: dark, elevated: false)
 
             if state.rightPanelTab == .astronomy {
-                CosmicScalePanel(state: state)
+                CosmicScalePanel(state: state, panelWidth: panelWidth)
                     .frame(maxHeight: .infinity)
                     .transition(.opacity)
-                EraFaunaCard(state: state)
-                    .frame(width: 368, height: 106)
+                if showFaunaCard {
+                    EraFaunaCard(state: state)
+                        .frame(width: panelWidth, height: 106)
+                        .frame(maxWidth: panelWidth == nil ? .infinity : nil)
+                }
             } else if state.rightPanelTab == .timeline {
-                CosmicTimelinePanel(state: state)
+                CosmicTimelinePanel(state: state, panelWidth: panelWidth)
                     .frame(maxHeight: .infinity)
                     .transition(.opacity)
-                EraFaunaCard(state: state)
-                    .frame(width: 368, height: 106)
+                if showFaunaCard {
+                    EraFaunaCard(state: state)
+                        .frame(width: panelWidth, height: 106)
+                        .frame(maxWidth: panelWidth == nil ? .infinity : nil)
+                }
             } else if state.rightPanelTab == .future {
-                FutureClimatePanel(state: state)
+                FutureClimatePanel(state: state, panelWidth: panelWidth)
                     .frame(maxHeight: .infinity)
                     .transition(.opacity)
             } else {
-                HumanLineagePanel(state: state)
+                HumanLineagePanel(state: state, panelWidth: panelWidth)
                     .frame(maxHeight: .infinity)
                     .transition(.opacity)
             }
@@ -117,6 +125,7 @@ struct CosmicRightColumnView: View {
 /// Right-side Astronomical Facts, Telemetry, 8-Scale Stepper & Verified Discoveries Panel
 struct CosmicScalePanel: View {
     @ObservedObject var state: AppState
+    var panelWidth: CGFloat? = 368
     @Environment(\.colorScheme) private var colorScheme
 
     private var accentColor: Color {
@@ -402,7 +411,8 @@ struct CosmicScalePanel: View {
             }
         }
         .padding(12)
-        .frame(width: 368)
+        .frame(width: panelWidth)
+        .frame(maxWidth: panelWidth == nil ? .infinity : nil)
         .dimensionalFrostedGlass(
             cornerRadius: 18,
             palette: s > 0.35 ? .sky : .pink,

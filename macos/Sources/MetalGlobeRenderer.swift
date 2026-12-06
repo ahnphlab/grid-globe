@@ -1,7 +1,11 @@
 import Foundation
 @preconcurrency import Metal
 import MetalKit
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 import simd
 
@@ -372,7 +376,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
     func animateLineageTime(to targetKya: Double, duration: Double = 1.15) {
         let clamped = max(0.0, min(300.0, targetKya))
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || abs(liveLineageTimeKya - clamped) < 0.05 {
+        if PlatformMotion.reduceMotion || abs(liveLineageTimeKya - clamped) < 0.05 {
             activeLineageTimeFlight = nil
             liveLineageTimeKya = clamped
             state.playheadClock.setKya(clamped)
@@ -466,7 +470,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let baseDur = 0.85 + 1.05 * min(1.0, pow(omegaDeg / 120.0, 0.72))
         let duration = max(baseDur, 0.75 + zoomDelta * 0.85)
 
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if PlatformMotion.reduceMotion {
             lonDeg = lon
             latDeg = clampedLat
             zoomRatio = desiredZoom
@@ -553,7 +557,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                     let tierChanged = (prevTier != newTier)
                     if tierChanged && newTier != lastTierHaptic {
                         lastTierHaptic = newTier
-                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                        PlatformHaptics.alignment()
                         if prevTier == 0 && newTier >= 1 && abs(latDeg) < 20.0 && !isDragging {
                             flyTo(lon: lonDeg, lat: 26.0)
                         }
@@ -583,11 +587,19 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     /// Computes desired NDC X shift so the globe sits dead-center in the open visual stage between left & right panels
     private func targetOffsetNDC(viewWidthPt: CGFloat) -> Float {
         guard viewWidthPt > 200 else { return 0.0 }
-        let leftInset: CGFloat = (state.mode == .drift) ? 228.0 : 0.0
-        let rightInset: CGFloat = (state.mode == .drift && state.showCosmicTimeline) ? 386.0 : 0.0
+        let leftInset: CGFloat = (state.mode == .drift) ? state.layoutLeftInset : 0.0
+        let rightInset: CGFloat = (state.mode == .drift) ? state.layoutRightInset : 0.0
         let openCenter = leftInset + (viewWidthPt - leftInset - rightInset) * 0.5
         let shiftPt = openCenter - viewWidthPt * 0.5
         return Float(shiftPt * 2.0 / viewWidthPt)
+    }
+
+    private func backingScale(for view: MTKView) -> CGFloat {
+        #if os(macOS)
+        return max(1.0, view.window?.backingScaleFactor ?? 2.0)
+        #else
+        return max(1.0, view.contentScaleFactor)
+        #endif
     }
 
     private static func fnv1a64(_ data: Data, salt: String) -> UInt64 {
@@ -1048,9 +1060,10 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
-        let scale = max(1.0, view.window?.backingScaleFactor ?? 2.0)
+        let scale = backingScale(for: view)
         let wPt = size.width / scale, hPt = size.height / scale
-        let openW = (state.mode == .drift && state.showCosmicTimeline) ? max(300.0, wPt - 614.0) : wPt
+        let totalInset = (state.mode == .drift) ? (state.layoutLeftInset + state.layoutRightInset) : 0.0
+        let openW = max(240.0, wPt - totalInset)
         let effectiveAspect = Double(min(openW, wPt) / max(1.0, hPt))
         fitDist = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, effectiveAspect)
         dist = max(1.35, min(fitDist * 1.45, fitDist * zoomRatio))
@@ -1067,10 +1080,14 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             smoothedDt += (rawDt - smoothedDt) * 0.22
         }
 
+        #if os(macOS)
         let eff = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
         isDarkAppearance = (eff == .darkAqua)
+        #else
+        isDarkAppearance = (view.traitCollection.userInterfaceStyle == .dark)
+        #endif
 
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = PlatformMotion.reduceMotion
         // Gimbal-smoothed dt during automated playback eliminates micro-judder from compositor variance!
         let dt = (isDragging || reduceMotion) ? rawDt : smoothedDt
         if !reduceMotion {
@@ -1306,9 +1323,10 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             currentZoomVel = 0.0
         }
 
-        // Adjust fit distance smoothly when right panel opens/closes or transitioning from Space -> Earth
+        // Adjust fit distance smoothly when panels open/close or Foldable iPhone folds/unfolds!
         let wPt = view.bounds.width, hPt = max(1.0, view.bounds.height)
-        let openW = (state.mode == .drift && state.showCosmicTimeline) ? max(300.0, wPt - 614.0) : wPt
+        let totalInset = (state.mode == .drift) ? (state.layoutLeftInset + state.layoutRightInset) : 0.0
+        let openW = max(240.0, wPt - totalInset)
         let desiredFit = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, Double(openW / hPt))
         fitDist += (desiredFit - fitDist) * min(1.0, dt * 8.0)
         if !isFlightActive {
@@ -1491,7 +1509,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             rpd = viewRPD
         }
 
-        let scale = Float(view.window?.backingScaleFactor ?? 2.0)
+        let scale = Float(backingScale(for: view))
         let labels = encodeScene(commandBuffer: cmd,
                                  rpd: rpd,
                                  drawableSize: size,
@@ -2271,7 +2289,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         return projectedLabels
     }
 
-    func renderHighResSnapshot(width: Int, height: Int) -> NSImage? {
+    func renderHighResSnapshot(width: Int, height: Int) -> PlatformImage? {
         let msaaStorage: MTLStorageMode = usesMemorylessMSAA ? .memoryless : .private
         let msaaDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         msaaDesc.textureType = .type2DMultisample; msaaDesc.sampleCount = 4; msaaDesc.usage = .renderTarget; msaaDesc.storageMode = msaaStorage
@@ -2304,7 +2322,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                                bytesPerRow: width * 4, space: cs,
                                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: width / 2, height: height / 2))
+        return PlatformImage.from(cgImage: cg, pointSize: CGSize(width: width / 2, height: height / 2))
     }
 }
 

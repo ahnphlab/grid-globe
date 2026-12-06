@@ -4,6 +4,7 @@ import SwiftUI
 /// Future of 16 Present-Day World Cities (with 3D Globe Fly-To), and Peer-Reviewed Paper Citations.
 struct FutureClimatePanel: View {
     @ObservedObject var state: AppState
+    var panelWidth: CGFloat? = 368
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedRegion: FutureCityRegion = .all
     @State private var expandedPaperId: String? = "ipcc_ar6"
@@ -204,7 +205,8 @@ struct FutureClimatePanel: View {
             }
         }
         .padding(11)
-        .frame(width: 368)
+        .frame(width: panelWidth)
+        .frame(maxWidth: panelWidth == nil ? .infinity : nil)
         .dimensionalFrostedGlass(
             cornerRadius: 18,
             palette: scenario.isIceAge ? .sky : .pink,

@@ -88,6 +88,7 @@ swiftc \
     -framework QuartzCore \
     -framework UniformTypeIdentifiers \
     "$SCRIPT_DIR/Sources/Localization.swift" \
+    "$SCRIPT_DIR/Sources/PlatformCompat.swift" \
     "$SCRIPT_DIR/Sources/CosmicTimelineData.swift" \
     "$SCRIPT_DIR/Sources/CosmicScaleData.swift" \
     "$SCRIPT_DIR/Sources/FutureClimateData.swift" \

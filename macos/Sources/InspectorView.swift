@@ -61,7 +61,11 @@ struct VerificationSheetView: View {
                 .padding(20)
             }
         }
+        #if os(macOS)
         .frame(width: 560, height: 520)
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
     }
 }
 
@@ -114,7 +118,7 @@ struct CapitalSearchPopover: View {
                             state.showSearch = false
                         } label: {
                             HStack(spacing: 10) {
-                                Image(nsImage: state.dataset.croppedFlag(index: item.index))
+                                Image(platformImage: state.dataset.croppedFlag(index: item.index))
                                     .resizable()
                                     .interpolation(.high)
                                     .frame(width: 28, height: 21)
@@ -144,7 +148,11 @@ struct CapitalSearchPopover: View {
                 .padding(6)
             }
         }
+        #if os(macOS)
         .frame(width: 310, height: 380)
+        #else
+        .frame(minWidth: 290, idealWidth: 340, maxWidth: .infinity, minHeight: 360, idealHeight: 460, maxHeight: .infinity)
+        #endif
         .onAppear { focused = true }
     }
 }
