@@ -171,9 +171,9 @@ final class CosmicSceneLayer {
     // Solar System position inside Milky Way (26,670 ly out of 52,850 ly radius -> r ≈ 0.505)
     let sunGalacticPos = SIMD3<Float>(0.36, 0.015, 0.35)
 
-    init(device: MTLDevice, library: MTLLibrary) throws {
+    init(device: MTLDevice, library: MTLLibrary, binaryArchive: MTLBinaryArchive? = nil, recordToArchive: Bool = false, commandQueue: MTLCommandQueue? = nil) throws {
         self.device = device
-        try buildPipelines(library: library)
+        try buildPipelines(library: library, binaryArchive: binaryArchive, recordToArchive: recordToArchive)
         buildSharedQuads()
         buildTier1MoonAndTheia()
         buildTier2SolarSystem()
@@ -182,11 +182,38 @@ final class CosmicSceneLayer {
         buildTier5LocalGroupAndLaniakea()
         buildTier6CosmicWeb()
         buildTier7HorizonRings()
+        if let q = commandQueue {
+            promoteStaticBuffersToPrivate(commandQueue: q)
+        }
+    }
+
+    /// Promotes all immutable cosmic geometry buffers (30,000+ stars, Cosmic Web, Gaia, Solar System)
+    /// into GPU-optimal `.storageModePrivate` memory in a single batched blit command buffer!
+    private func promoteStaticBuffersToPrivate(commandQueue: MTLCommandQueue) {
+        guard let cmd = commandQueue.makeCommandBuffer(),
+              let blit = cmd.makeBlitCommandEncoder() else { return }
+        func move(_ buf: inout MTLBuffer!) {
+            guard let src = buf, src.length > 0,
+                  let dst = device.makeBuffer(length: src.length, options: .storageModePrivate) else { return }
+            blit.copy(from: src, sourceOffset: 0, to: dst, destinationOffset: 0, size: src.length)
+            buf = dst
+        }
+        move(&diskXZVB); move(&diskXYVB)
+        move(&moonOrbitVB); move(&theiaDebrisVB)
+        move(&planetOrbitsVB); move(&earthOrbitHighlightVB); move(&earthTargetRingVB)
+        move(&solarBeltsVB); move(&protoDustVB)
+        move(&nearbyStarsVB); move(&nearbyLinesVB)
+        move(&milkyWayStarsVB); move(&milkyWayReticleVB)
+        move(&laniakeaPointsVB); move(&laniakeaFlowVB)
+        move(&cosmicWebLinesVB); move(&cosmicWebNodesVB)
+        move(&horizonRingsVB)
+        blit.endEncoding()
+        cmd.commit()
     }
 
     // MARK: - Pipelines
 
-    private func buildPipelines(library lib: MTLLibrary) throws {
+    private func buildPipelines(library lib: MTLLibrary, binaryArchive: MTLBinaryArchive?, recordToArchive: Bool) throws {
         enum BlendMode { case opaque, alpha, additive }
 
         func makePipe(vert: String, frag: String, vd: MTLVertexDescriptor, blend: BlendMode) throws -> MTLRenderPipelineState {
@@ -217,6 +244,12 @@ final class CosmicSceneLayer {
                 ca.destinationRGBBlendFactor = .one
                 ca.sourceAlphaBlendFactor = .one
                 ca.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            }
+            if let archive = binaryArchive {
+                d.binaryArchives = [archive]
+                if recordToArchive {
+                    try? archive.addRenderPipelineFunctions(descriptor: d)
+                }
             }
             return try device.makeRenderPipelineState(descriptor: d)
         }

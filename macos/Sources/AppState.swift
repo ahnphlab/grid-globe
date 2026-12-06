@@ -105,7 +105,10 @@ final class AppState: ObservableObject {
     let accordionMorph = AccordionMorphModel()
 
     @Published var lang: AppLang {
-        didSet { UserDefaults.standard.set(lang.rawValue, forKey: "gridGlobe.lang") }
+        didSet {
+            UserDefaults.standard.set(lang.rawValue, forKey: "gridGlobe.lang")
+            renderer?.markDirty()
+        }
     }
     @Published var mode: AppMode = .drift {
         didSet {
@@ -120,7 +123,10 @@ final class AppState: ObservableObject {
         }
     }
     @Published var theme: ThemeChoice = .system {
-        didSet { UserDefaults.standard.set(theme.rawValue, forKey: "gridGlobe.theme") }
+        didSet {
+            UserDefaults.standard.set(theme.rawValue, forKey: "gridGlobe.theme")
+            renderer?.markDirty()
+        }
     }
     @Published var continentStyle: ContinentStyle = .stepped {
         didSet {
@@ -162,11 +168,15 @@ final class AppState: ObservableObject {
         }
     }
 
-    @Published var accordionFocus: AccordionFocus = .cosmic
+    @Published var accordionFocus: AccordionFocus = .cosmic {
+        didSet { renderer?.markDirty() }
+    }
     @Published var showCosmicTimeline: Bool = true {
         didSet { renderer?.markDirty() }
     }
-    @Published var rightPanelTab: RightPanelTab = .astronomy
+    @Published var rightPanelTab: RightPanelTab = .astronomy {
+        didSet { renderer?.markDirty() }
+    }
     @Published var showPanorama: Bool = false
     @Published var selectedEraDetail: EraSpecimen? = nil
     @Published var hoveredMilestoneId: String? = nil
@@ -226,7 +236,9 @@ final class AppState: ObservableObject {
     @Published var futureScenario: FutureClimateScenario = .present {
         didSet { renderer?.markDirty() }
     }
-    @Published var selectedFutureCityId: String? = "seoul"
+    @Published var selectedFutureCityId: String? = "seoul" {
+        didSet { renderer?.markDirty() }
+    }
     var futureCityLabels: [FutureCityScreenLabel] {
         get { overlayLabels.futureCityLabels }
         set { overlayLabels.futureCityLabels = newValue }
@@ -277,7 +289,9 @@ final class AppState: ObservableObject {
         mode == .drift && rightPanelTab == .lineage && cosmicScale < 0.25 && abs(cosmicTimeGa) < 0.01
     }
 
-    @Published var playing: Bool = false
+    @Published var playing: Bool = false {
+        didSet { renderer?.markDirty() }
+    }
     @Published var speed: Double = 1.0
 
     // Shared view toggles

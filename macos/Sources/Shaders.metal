@@ -268,11 +268,18 @@ fragment float4 skyFrag(SkyOut in [[stage_in]], constant Uniforms& u [[buffer(0)
     float skyDark = max(moodDark, spaceDark);
     float r = length(p);
 
-    // Light mode museum porcelain gallery backdrop
-    float3 lightCenter = float3(0.992, 0.995, 0.998);
-    float3 lightEdge   = float3(0.925, 0.942, 0.962);
-    float3 lightSky = mix(lightCenter, lightEdge, smoothstep(0.15, 1.65, r));
-    lightSky = mix(lightSky, float3(0.94, 0.985, 0.992), exp(-r * r * 2.2) * 0.35);
+    // Fast path for Light Mode gallery backdrop: skip all deep-space starfield & nebula hashes on 5M Retina pixels!
+    float3 lightSky = float3(0.0);
+    if (skyDark < 0.999) {
+        half3 lightCenter = half3(0.992h, 0.995h, 0.998h);
+        half3 lightEdge   = half3(0.925h, 0.942h, 0.962h);
+        half3 ls = mix(lightCenter, lightEdge, half(smoothstep(0.15, 1.65, r)));
+        ls = mix(ls, half3(0.94h, 0.985h, 0.992h), half(exp(-r * r * 2.2) * 0.35));
+        lightSky = float3(ls);
+        if (skyDark <= 0.001) {
+            return float4(lightSky, 1.0);
+        }
+    }
 
     // Dark mode observatory night sky + deep extragalactic obsidian transition
     float extragalactic = smoothstep(4.2, 6.2, cosScale);
@@ -1313,27 +1320,28 @@ fragment float4 cloudFrag(CloudOut in [[stage_in]], constant Uniforms& u [[buffe
 
     float3 localSun = normalize((u.invModel * float4(L, 0.0)).xyz);
     float dSun = samplePlanetaryClouds(normalize(localP + localSun * 0.026), u.sunDir.w, cov, false);
-    float sunLit = exp(-dSun * 1.15);
-    float ridge = clamp((density - dSun) * 1.6 + 0.5, 0.0, 1.0);
+    half sunLit = half(exp(-dSun * 1.15));
+    half ridge = half(clamp((density - dSun) * 1.6 + 0.5, 0.0, 1.0));
 
     float cosTheta = dot(-V, L);
-    float silver = hgPhase(cosTheta, 0.68) * 0.28;
+    half silver = half(hgPhase(cosTheta, 0.68) * 0.28);
 
-    float dayMask = smoothstep(-0.22, 0.30, ndotl);
-    float duskMask = exp(-pow((ndotl + 0.02) / 0.24, 2.0));
-    float3 cTop    = mix(float3(1.00, 0.999, 0.994), float3(1.0, 0.86, 0.72), w2);
-    float3 cShadow = mix(float3(0.84, 0.90, 0.97),   float3(0.58, 0.44, 0.42), w2);
-    float3 cDusk   = float3(1.00, 0.84, 0.68);
-    float3 cNight  = float3(0.62, 0.72, 0.86);
+    half dayMask = half(smoothstep(-0.22, 0.30, ndotl));
+    half duskMask = half(exp(-pow((ndotl + 0.02) / 0.24, 2.0)));
+    half hw2 = half(w2);
+    half3 cTop    = mix(half3(1.00h, 0.999h, 0.994h), half3(1.0h, 0.86h, 0.72h), hw2);
+    half3 cShadow = mix(half3(0.84h, 0.90h, 0.97h),   half3(0.58h, 0.44h, 0.42h), hw2);
+    half3 cDusk   = half3(1.00h, 0.84h, 0.68h);
+    half3 cNight  = half3(0.62h, 0.72h, 0.86h);
 
-    float3 dayCol = mix(cShadow, cTop, clamp(sunLit * 0.65 + ridge * 0.45, 0.0, 1.0));
-    float3 cloudCol = mix(cNight, dayCol, dayMask);
-    cloudCol = mix(cloudCol, cDusk, duskMask * 0.38 * u.params2.x);
-    cloudCol = min(float3(1.0), cloudCol + float3(1.0, 0.97, 0.92) * silver * smoothstep(-0.1, 0.5, ndotl));
+    half3 dayCol = mix(cShadow, cTop, clamp(sunLit * 0.65h + ridge * 0.45h, 0.0h, 1.0h));
+    half3 cloudCol = mix(cNight, dayCol, dayMask);
+    cloudCol = mix(cloudCol, cDusk, duskMask * 0.38h * half(u.params2.x));
+    cloudCol = min(half3(1.0h), cloudCol + half3(1.0h, 0.97h, 0.92h) * silver * half(smoothstep(-0.1, 0.5, ndotl)));
 
-    float limbFade = smoothstep(0.02, 0.22, ndotv);
-    float alpha = clamp(density * mix(0.76, 0.88, cov) * limbFade * cloudPresence, 0.0, 0.88);
-    return float4(cloudCol, alpha);
+    half limbFade = half(smoothstep(0.02, 0.22, ndotv));
+    half alpha = clamp(half(density * mix(0.76, 0.88, cov) * cloudPresence) * limbFade, 0.0h, 0.88h);
+    return float4(float3(cloudCol), float(alpha));
 }
 
 // ============================================================================

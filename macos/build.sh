@@ -30,6 +30,7 @@ out = {
 json.dump(out, open(sys.argv[2], 'w', encoding='utf-8'), separators=(',', ':'))
 PY
 swift -O -module-cache-path "$MODCACHE" "$SCRIPT_DIR/Resources/make_terrain.swift" "$REPO_ROOT/maps/world-rect-map.svg" "$DATA_DIR/present_terrain.bin"
+swift -O -module-cache-path "$MODCACHE" "$SCRIPT_DIR/Resources/make_drift_terrain.swift" "$REPO_ROOT/drift/frames.json" "$DATA_DIR/drift/drift_terrain.bin"
 
 echo "2/5 Copying shared scientific datasets, Era Plates & Metal shaders..."
 cp "$REPO_ROOT/drift/frames.json" "$DATA_DIR/drift/"
@@ -41,6 +42,10 @@ if [ -d "$SCRIPT_DIR/Resources/EraPlates" ]; then
     cp "$SCRIPT_DIR/Resources/EraPlates/"* "$DATA_DIR/EraPlates/"
 fi
 cp "$SCRIPT_DIR/Sources/Shaders.metal" "$RES_DIR/Shaders.metal"
+if xcrun -sdk macosx --find metal >/dev/null 2>&1; then
+    xcrun -sdk macosx metal -O2 -target air64-apple-macos14.0 -c "$SCRIPT_DIR/Sources/Shaders.metal" -o "$MODCACHE/Shaders.air" \
+        && xcrun -sdk macosx metallib "$MODCACHE/Shaders.air" -o "$RES_DIR/default.metallib" || true
+fi
 cp "$SCRIPT_DIR/Resources/Info.plist" "$CONTENTS/Info.plist"
 
 echo "3/5 Generating macOS AppIcon.icns..."

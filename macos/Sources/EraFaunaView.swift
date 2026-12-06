@@ -2,20 +2,25 @@ import SwiftUI
 import AppKit
 
 /// Loads museum natural-history era plates bundled in Resources/Data/EraPlates/
+/// Uses Retina-sized thumbnails (~280px, ~130 KB) for the card and loads full plates on-demand for the sheet.
 enum EraPlateLoader {
-    private static var cache: [String: NSImage] = [:]
-
-    static func image(named name: String) -> NSImage? {
-        if let hit = cache[name] { return hit }
+    private static func plateURL(named name: String) -> URL? {
         guard let dir = Bundle.main.resourceURL?.appendingPathComponent("Data/EraPlates") else { return nil }
         for ext in ["jpg", "png"] {
             let url = dir.appendingPathComponent("\(name).\(ext)")
-            if let img = NSImage(contentsOf: url) {
-                cache[name] = img
-                return img
-            }
+            if FileManager.default.fileExists(atPath: url.path) { return url }
         }
         return nil
+    }
+
+    static func thumbnail(named name: String) -> NSImage? {
+        guard let url = plateURL(named: name) else { return nil }
+        return DownsampledImageLoader.thumbnail(at: url, maxPixelSize: 280)
+    }
+
+    static func fullImage(named name: String) -> NSImage? {
+        guard let url = plateURL(named: name) else { return nil }
+        return NSImage(contentsOf: url)
     }
 }
 
@@ -42,7 +47,7 @@ struct EraFaunaCard: View {
                 // Archival framed illustration specimen plate
                 ZStack {
                     Color(hex: 0xF7F5EE)
-                    if let img = EraPlateLoader.image(named: sp.plateName) {
+                    if let img = EraPlateLoader.thumbnail(named: sp.plateName) {
                         Image(nsImage: img)
                             .resizable()
                             .aspectRatio(contentMode: .fill)
@@ -192,7 +197,7 @@ struct EraLifeDetailSheet: View {
                         // Large Museum Copperplate Illustration
                         ZStack {
                             Color(hex: 0xF7F5EE)
-                            if let img = EraPlateLoader.image(named: sp.plateName) {
+                            if let img = EraPlateLoader.fullImage(named: sp.plateName) {
                                 Image(nsImage: img)
                                     .resizable()
                                     .aspectRatio(contentMode: .fit)

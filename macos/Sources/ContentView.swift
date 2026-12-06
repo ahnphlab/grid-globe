@@ -21,11 +21,13 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
+            // Keep MetalGlobeView mounted across Maps tab switches (paused at 0% GPU while hidden!)
+            // eliminating renderer teardown/recreation and shader/buffer re-uploads on tab switches.
+            globeWorkspace
+                .opacity(state.mode == .maps ? 0.0 : 1.0)
+                .allowsHitTesting(state.mode != .maps)
             if state.mode == .maps {
                 MapsGalleryView(state: state)
-                    .transition(.opacity)
-            } else {
-                globeWorkspace
                     .transition(.opacity)
             }
         }

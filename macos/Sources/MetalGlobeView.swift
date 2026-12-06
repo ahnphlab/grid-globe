@@ -161,20 +161,29 @@ struct MetalGlobeView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> InteractiveMTKView {
-        let view = InteractiveMTKView(frame: .zero, device: context.coordinator.renderer?.device)
+        let renderer = context.coordinator.renderer
+        let view = InteractiveMTKView(frame: .zero, device: renderer?.device)
         view.colorPixelFormat = .bgra8Unorm
-        view.depthStencilPixelFormat = .depth32Float
-        view.sampleCount = 4
+        if renderer?.usesMemorylessMSAA == true {
+            // Apple Silicon TBDR path: MetalGlobeRenderer owns zero-RAM `.memoryless` 4x MSAA Color + Depth tiles!
+            view.sampleCount = 1
+            view.depthStencilPixelFormat = .invalid
+        } else {
+            view.sampleCount = 4
+            view.depthStencilPixelFormat = .depth32Float
+        }
         let maxHz = NSScreen.main?.maximumFramesPerSecond ?? 60
-        view.preferredFramesPerSecond = max(60, min(120, maxHz))
+        let clampedHz = max(60, min(120, maxHz))
+        view.preferredFramesPerSecond = clampedHz
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         view.layer?.isOpaque = true
 
-        view.renderer = context.coordinator.renderer
+        view.renderer = renderer
         view.state = state
-        view.delegate = context.coordinator.renderer
-        context.coordinator.renderer?.mtkView = view
+        view.delegate = renderer
+        renderer?.nativeMaxHz = clampedHz
+        renderer?.mtkView = view
         return view
     }
 

@@ -43,7 +43,7 @@ struct MapsGalleryView: View {
     @ViewBuilder
     private func mapCard(_ item: FlatMapItem) -> some View {
         let pngURL = state.dataset.mapURL(stem: item.stem, ext: "png")
-        let img = NSImage(contentsOf: pngURL)
+        let img = DownsampledImageLoader.thumbnail(at: pngURL, maxPixelSize: 760)
 
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
