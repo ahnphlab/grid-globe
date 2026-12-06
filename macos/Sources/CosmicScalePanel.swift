@@ -16,17 +16,20 @@ struct CosmicRightColumnView: View {
     var body: some View {
         let l10n = state.l10n
         VStack(spacing: 8) {
-            // Clean 3-mode segment header pill (Cosmic Scale | Timeline | Future Climate & Cities)
-            HStack(spacing: 4) {
+            // Clean 4-mode segment header pill (Scale | Timeline | Future Climate | Human Lineage)
+            HStack(spacing: 3) {
                 tabPill(tab: .astronomy,
                         icon: "sparkles",
-                        label: l10n.pick("우주 스케일", "Scale", "宇宙"))
+                        label: l10n.pick("우주", "Scale", "宇宙"))
                 tabPill(tab: .timeline,
                         icon: "chart.bar.doc.horizontal",
                         label: l10n.pick("연대기", "Timeline", "年表"))
                 tabPill(tab: .future,
                         icon: state.futureScenario.isIceAge ? "snowflake" : "thermometer.sun.fill",
-                        label: l10n.pick("미래 기후·도시", "Future", "未来気候"))
+                        label: l10n.pick("미래기후", "Future", "未来気候"))
+                tabPill(tab: .lineage,
+                        icon: "point.3.connected.trianglepath.dotted",
+                        label: l10n.pick("인류계통", "Lineage", "人類系統"))
             }
             .padding(4)
             .frame(width: 368)
@@ -46,8 +49,12 @@ struct CosmicRightColumnView: View {
                     .transition(.opacity)
                 EraFaunaCard(state: state)
                     .frame(width: 368, height: 106)
-            } else {
+            } else if state.rightPanelTab == .future {
                 FutureClimatePanel(state: state)
+                    .frame(maxHeight: .infinity)
+                    .transition(.opacity)
+            } else {
+                HumanLineagePanel(state: state)
                     .frame(maxHeight: .infinity)
                     .transition(.opacity)
             }
@@ -57,26 +64,33 @@ struct CosmicRightColumnView: View {
 
     private func tabPill(tab: RightPanelTab, icon: String, label: String) -> some View {
         let active = (state.rightPanelTab == tab)
-        let tabTint: Color = (tab == .future) ? Color(hex: state.futureScenario.accentHex) : accentColor
+        let tabTint: Color = {
+            if tab == .future { return Color(hex: state.futureScenario.accentHex) }
+            if tab == .lineage { return Color(hex: 0x38BDF8) }
+            return accentColor
+        }()
         return Button {
             if tab == .future {
                 state.openFutureClimateTab()
+            } else if tab == .lineage {
+                state.openHumanLineageTab()
             } else {
+                state.lineagePlaying = false
                 withAnimation(.easeInOut(duration: 0.18)) {
                     state.rightPanelTab = tab
                 }
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Image(systemName: icon)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 9.5, weight: .semibold))
                 Text(label)
-                    .font(.system(size: 10.5, weight: active ? .bold : .medium))
+                    .font(.system(size: 10, weight: active ? .bold : .medium))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
-            .padding(.horizontal, 5)
+            .padding(.horizontal, 4)
             .background(active ? tabTint.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)

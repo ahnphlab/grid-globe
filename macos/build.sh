@@ -86,6 +86,7 @@ swiftc \
     "$SCRIPT_DIR/Sources/CosmicTimelineData.swift" \
     "$SCRIPT_DIR/Sources/CosmicScaleData.swift" \
     "$SCRIPT_DIR/Sources/FutureClimateData.swift" \
+    "$SCRIPT_DIR/Sources/HumanLineageData.swift" \
     "$SCRIPT_DIR/Sources/DataModels.swift" \
     "$SCRIPT_DIR/Sources/AppState.swift" \
     "$SCRIPT_DIR/Sources/CosmicSceneRenderer.swift" \
@@ -95,6 +96,7 @@ swiftc \
     "$SCRIPT_DIR/Sources/CosmicTimelineView.swift" \
     "$SCRIPT_DIR/Sources/CosmicScalePanel.swift" \
     "$SCRIPT_DIR/Sources/FutureClimatePanel.swift" \
+    "$SCRIPT_DIR/Sources/HumanLineagePanel.swift" \
     "$SCRIPT_DIR/Sources/EraFaunaView.swift" \
     "$SCRIPT_DIR/Sources/InspectorView.swift" \
     "$SCRIPT_DIR/Sources/MapsGalleryView.swift" \

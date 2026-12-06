@@ -78,6 +78,25 @@ struct ContentView: View {
                                           "温暖化(+66m)・氷河期(-130m)の未来地形と都市シナリオ"))
 
                     Button {
+                        if state.rightPanelTab == .lineage {
+                            state.lineagePlaying = false
+                            withAnimation(.easeInOut(duration: 0.2)) { state.rightPanelTab = .timeline }
+                        } else {
+                            state.openHumanLineageTab()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "point.3.connected.trianglepath.dotted")
+                                .foregroundStyle(state.rightPanelTab == .lineage ? Color(hex: 0x38BDF8) : .primary)
+                            Text(state.l10n.pick("인류 계통", "Lineage", "人類系統"))
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .help(state.l10n.pick("전 인류 30만 년 이동 경로 및 Ahn(남)·Lee(여) 가계 계통지리",
+                                          "Global Human Lineage Phylogeography & Ahn/Lee Family Routes",
+                                          "全人類30万年の移動経路とAhn・Lee家系系統地理"))
+
+                    Button {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
                             state.showCosmicTimeline.toggle()
                         }
@@ -242,6 +261,52 @@ struct ContentView: View {
                     }
                 }
 
+                // 3D-Projected Clickable Human Lineage & Ahn/Lee Family Haplogroup Badges
+                if state.isLineageActive && !state.lineageLabels.isEmpty {
+                    ZStack {
+                        ForEach(state.lineageLabels) { lbl in
+                            let c = Color(hex: lbl.accentHex)
+                            Button {
+                                if let node = HumanLineageCatalog.node(id: lbl.nodeId) {
+                                    state.focusLineageNode(node, jumpTime: false)
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    if lbl.isStar {
+                                        Image(systemName: "star.fill")
+                                            .font(.system(size: 8.5, weight: .bold))
+                                            .foregroundStyle(Color(hex: 0xFBBF24))
+                                    } else {
+                                        Circle()
+                                            .fill(c)
+                                            .frame(width: lbl.selected ? 7 : 5.5, height: lbl.selected ? 7 : 5.5)
+                                            .shadow(color: c.opacity(0.9), radius: 3)
+                                    }
+                                    VStack(alignment: .leading, spacing: 0.5) {
+                                        Text(lbl.badgeText)
+                                            .font(.system(size: (lbl.selected || lbl.isStar) ? 10.2 : 9.0, weight: .bold))
+                                            .foregroundStyle(lbl.isStar ? Color(hex: 0xFDE68A) : Color.white.opacity(0.96))
+                                        Text(lbl.subtitle)
+                                            .font(.system(size: 7.8, weight: .semibold).monospacedDigit())
+                                            .foregroundStyle(c.opacity(0.95))
+                                    }
+                                }
+                                .padding(.horizontal, (lbl.selected || lbl.isStar) ? 7.5 : 5.5)
+                                .padding(.vertical, (lbl.selected || lbl.isStar) ? 3.5 : 2.5)
+                                .background(Color(hex: 0x070B16).opacity((lbl.selected || lbl.isStar) ? 0.88 : 0.74),
+                                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(c.opacity((lbl.selected || lbl.isStar) ? 0.92 : 0.45),
+                                                      lineWidth: (lbl.selected || lbl.isStar) ? 1.25 : 0.8)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .position(x: lbl.position.x + 26, y: lbl.position.y - 16)
+                        }
+                    }
+                }
+
                 // All Floating Glass Panels & HUD (gracefully shift to high-contrast dark observatory glass in deep space!)
                 ZStack {
                     // Left Floating True-Proportion + Accordion Time Spine (Drift mode)
@@ -331,6 +396,63 @@ struct ContentView: View {
                                         .font(.caption)
                                         .foregroundStyle(.primary.opacity(0.9))
                                         .frame(maxWidth: 320, alignment: .leading)
+                                }
+
+                                continentStyleLegend
+                            } else if state.isLineageActive {
+                                let linCol = Color(hex: 0x38BDF8)
+                                let sl = Int(HumanLineageCatalog.estimatedSeaLevelMeters(atKya: state.lineageTimeKya).rounded())
+                                HStack(spacing: 6) {
+                                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(linCol)
+                                    Text(state.lineageViewMode.label(state.lang))
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundStyle(linCol)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(linCol.opacity(0.16), in: Capsule())
+
+                                Text(HumanLineageCatalog.formatKya(state.lineageTimeKya, lang: state.lang))
+                                    .font(.system(size: 22, weight: .semibold))
+                                    .monospacedDigit()
+
+                                HStack(spacing: 8) {
+                                    if state.lineageSyncIceAgeCoast && sl < -3 {
+                                        Text(state.l10n.pick("고해수면 \(sl) m (빙하기 대륙붕 노출)",
+                                                             "Paleo SL \(sl) m (Exposed Shelves)",
+                                                             "古海面 \(sl) m（大陸棚露出）"))
+                                            .font(.caption.weight(.bold).monospacedDigit())
+                                            .foregroundStyle(Color(hex: 0x60A5FA))
+                                    } else {
+                                        Text(state.l10n.pick("호모 사피엔스 계통지리 · Y-DNA & mtDNA",
+                                                             "Homo sapiens Phylogeography · Y-DNA & mtDNA",
+                                                             "ホモ・サピエンス系統地理・Y-DNA & mtDNA"))
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+
+                                if state.lineageViewMode != .globalOnly {
+                                    HStack(spacing: 8) {
+                                        HStack(spacing: 3) {
+                                            Circle().fill(Color(hex: 0x3B82F6)).frame(width: 6, height: 6)
+                                            Text("Ahn(♂) Y: O-F8*").font(.system(size: 9.5, weight: .semibold))
+                                        }
+                                        HStack(spacing: 3) {
+                                            Circle().fill(Color(hex: 0xF43F5E)).frame(width: 6, height: 6)
+                                            Text("Ahn(♂) mt: M7a1a").font(.system(size: 9.5, weight: .semibold))
+                                        }
+                                        HStack(spacing: 3) {
+                                            Circle().fill(Color(hex: 0x10B981)).frame(width: 6, height: 6)
+                                            Text("Lee(♀) mt: Y1").font(.system(size: 9.5, weight: .semibold))
+                                        }
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(.ultraThinMaterial, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color(hex: 0xFBBF24).opacity(0.35), lineWidth: 0.8))
                                 }
 
                                 continentStyleLegend

@@ -43,6 +43,18 @@ struct FlagInstanceGPU {
     var uvSize: SIMD2<Float>
 }
 
+struct LineageRibbonVertexGPU {
+    var position: SIMD3<Float>
+    var color: SIMD4<Float>
+    var uvProgress: SIMD4<Float>
+}
+
+struct LineageNodeVertexGPU {
+    var position: SIMD3<Float>
+    var color: SIMD4<Float>
+    var meta: SIMD4<Float>
+}
+
 @MainActor
 final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     let device: MTLDevice
@@ -57,6 +69,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var linePipeline: MTLRenderPipelineState!
     private var dotPipeline: MTLRenderPipelineState!
     private var flagPipeline: MTLRenderPipelineState!
+    private var lineageRibbonPipeline: MTLRenderPipelineState!
+    private var lineageNodePipeline: MTLRenderPipelineState!
     private var cosmicLayer: CosmicSceneLayer!
 
     private var depthReadWrite: MTLDepthStencilState!
@@ -85,6 +99,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var dotCacheMode: AppMode?
     private var dotCacheT: Double = -1
     private var flagVB: MTLBuffer!
+    private var lineageRibbonVB: MTLBuffer?
+    private var lineageRibbonVertexCount: Int = 0
+    private var lineageNodeVB: MTLBuffer?
+    private var lineageNodeVertexCount: Int = 0
+    private var renderedLineageAlpha: Float = 0.0
 
     private var driftTexA: MTLTexture!
     private var driftTexB: MTLTexture!
@@ -153,6 +172,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             buildDepthStates()
             buildStaticGeometry()
             buildTextures()
+            rebuildLineageGeometry()
         } catch {
             NSLog("MetalGlobeRenderer init failed: \(error)")
             return nil
@@ -326,14 +346,28 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         dvd.attributes[1].format = .float; dvd.attributes[1].offset = MemoryLayout<DotVertexGPU>.offset(of: \.scale)!; dvd.attributes[1].bufferIndex = 0
         dvd.layouts[0].stride = MemoryLayout<DotVertexGPU>.stride
 
-        skyPipeline   = try makePipe(vert: "skyVert",   frag: "skyFrag",   vd: nil, blend: false)
-        globePipeline = try makePipe(vert: "globeVert", frag: "globeFrag", vd: svd, blend: true)
-        cloudPipeline = try makePipe(vert: "cloudVert", frag: "cloudFrag", vd: svd, blend: true)
-        atmoPipeline  = try makePipe(vert: "atmoVert",  frag: "atmoFrag",  vd: svd, blend: true)
-        linePipeline  = try makePipe(vert: "lineVert",  frag: "lineFrag",  vd: lvd, blend: true)
-        dotPipeline   = try makePipe(vert: "dotVert",   frag: "dotFrag",   vd: dvd, blend: true)
-        flagPipeline  = try makePipe(vert: "flagVert",  frag: "flagFrag",  vd: nil, blend: true)
-        cosmicLayer   = try CosmicSceneLayer(device: device, library: lib)
+        let lrvd = MTLVertexDescriptor()
+        lrvd.attributes[0].format = .float3; lrvd.attributes[0].offset = 0; lrvd.attributes[0].bufferIndex = 0
+        lrvd.attributes[1].format = .float4; lrvd.attributes[1].offset = MemoryLayout<LineageRibbonVertexGPU>.offset(of: \.color)!; lrvd.attributes[1].bufferIndex = 0
+        lrvd.attributes[2].format = .float4; lrvd.attributes[2].offset = MemoryLayout<LineageRibbonVertexGPU>.offset(of: \.uvProgress)!; lrvd.attributes[2].bufferIndex = 0
+        lrvd.layouts[0].stride = MemoryLayout<LineageRibbonVertexGPU>.stride
+
+        let lnvd = MTLVertexDescriptor()
+        lnvd.attributes[0].format = .float3; lnvd.attributes[0].offset = 0; lnvd.attributes[0].bufferIndex = 0
+        lnvd.attributes[1].format = .float4; lnvd.attributes[1].offset = MemoryLayout<LineageNodeVertexGPU>.offset(of: \.color)!; lnvd.attributes[1].bufferIndex = 0
+        lnvd.attributes[2].format = .float4; lnvd.attributes[2].offset = MemoryLayout<LineageNodeVertexGPU>.offset(of: \.meta)!; lnvd.attributes[2].bufferIndex = 0
+        lnvd.layouts[0].stride = MemoryLayout<LineageNodeVertexGPU>.stride
+
+        skyPipeline           = try makePipe(vert: "skyVert",           frag: "skyFrag",           vd: nil, blend: false)
+        globePipeline         = try makePipe(vert: "globeVert",         frag: "globeFrag",         vd: svd, blend: true)
+        cloudPipeline         = try makePipe(vert: "cloudVert",         frag: "cloudFrag",         vd: svd, blend: true)
+        atmoPipeline          = try makePipe(vert: "atmoVert",          frag: "atmoFrag",          vd: svd, blend: true)
+        linePipeline          = try makePipe(vert: "lineVert",          frag: "lineFrag",          vd: lvd, blend: true)
+        dotPipeline           = try makePipe(vert: "dotVert",           frag: "dotFrag",           vd: dvd, blend: true)
+        flagPipeline          = try makePipe(vert: "flagVert",          frag: "flagFrag",          vd: nil, blend: true)
+        lineageRibbonPipeline = try makePipe(vert: "lineageRibbonVert", frag: "lineageRibbonFrag", vd: lrvd, blend: true)
+        lineageNodePipeline   = try makePipe(vert: "lineageNodeVert",   frag: "lineageNodeFrag",   vd: lnvd, blend: true)
+        cosmicLayer           = try CosmicSceneLayer(device: device, library: lib)
     }
 
     private func buildDepthStates() {
@@ -684,16 +718,40 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // Smooth real-time Future Climate Scenario morphing (sea-level rise/drop, Laurentide/Fennoscandian ice sheets, polar melt!)
-        let targetClim: SIMD4<Float> = (state.mode == .drift && state.cosmicScale < 0.35 && abs(state.cosmicTimeGa) < 0.01)
-            ? state.futureScenario.gpuParams
-            : .zero
+        // Smooth real-time Future Climate Scenario OR Human Lineage LGM Paleocoastline morphing!
+        let targetClim: SIMD4<Float> = {
+            guard state.mode == .drift && state.cosmicScale < 0.35 && abs(state.cosmicTimeGa) < 0.01 else { return .zero }
+            if state.rightPanelTab == .lineage && state.lineageSyncIceAgeCoast {
+                return HumanLineageCatalog.paleoClimateParams(forKya: state.lineageTimeKya)
+            }
+            return state.futureScenario.gpuParams
+        }()
         if reduceMotion {
             renderedClimateParams = targetClim
         } else {
             renderedClimateParams += (targetClim - renderedClimateParams) * Float(min(1.0, dt * 3.6))
             if simd_length(targetClim - renderedClimateParams) < 0.002 {
                 renderedClimateParams = targetClim
+            }
+        }
+
+        // Smooth fade-in/out & playback progression for Human Lineage Phylogeography
+        let targetLinAlpha: Float = state.isLineageActive ? 1.0 : 0.0
+        if reduceMotion {
+            renderedLineageAlpha = targetLinAlpha
+        } else {
+            renderedLineageAlpha += (targetLinAlpha - renderedLineageAlpha) * Float(min(1.0, dt * 6.5))
+            if abs(targetLinAlpha - renderedLineageAlpha) < 0.003 { renderedLineageAlpha = targetLinAlpha }
+        }
+        if state.isLineageActive && state.lineagePlaying {
+            let kya = state.lineageTimeKya
+            let rateKyaPerSec: Double = (kya > 90.0) ? 28.0 : ((kya > 30.0) ? 5.6 : 4.2)
+            let nextKya = kya - rateKyaPerSec * state.speed * dt
+            if nextKya <= 0.0 {
+                state.lineageTimeKya = 0.0
+                state.lineagePlaying = false
+            } else {
+                state.lineageTimeKya = nextKya
             }
         }
 
@@ -902,8 +960,300 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             } else if !state.futureCityLabels.isEmpty {
                 state.futureCityLabels = []
             }
+            // Project clickable 3D Human Lineage & Ahn/Lee Family Haplogroup Badges when Lineage tab is active!
+            if state.isLineageActive {
+                state.lineageLabels = projectLineageLabels(viewSizePt: view.bounds.size, offsetNDC: currentOffsetNDC)
+            } else if !state.lineageLabels.isEmpty {
+                state.lineageLabels = []
+            }
         }
         dirty = false
+    }
+
+    // MARK: - Human Lineage 3D Geodesic Ribbon & Node Geometry Builder
+
+    private func isLineageBranchEnabled(_ branch: LineageFamilyBranch?) -> Bool {
+        guard let b = branch else { return true }
+        switch b {
+        case .sharedTrunk:   return state.lineageShowAhnY || state.lineageShowAhnMt || state.lineageShowLeeMt
+        case .ahnPaternalY:  return state.lineageShowAhnY
+        case .ahnMaternalMt: return state.lineageShowAhnMt
+        case .leeMaternalMt: return state.lineageShowLeeMt
+        }
+    }
+
+    private func routePassesFilter(_ route: LineageRoute) -> Bool {
+        if route.isFamily {
+            guard state.lineageViewMode != .globalOnly || route.familyBranch == .sharedTrunk else { return false }
+            if route.familyBranch != .sharedTrunk && !isLineageBranchEnabled(route.familyBranch) { return false }
+            switch state.lineageFilter {
+            case .all, .archaic: return true
+            case .paternalY:     return route.category == .paternalY || route.category == .sharedTrunk
+            case .maternalMt:    return route.category == .maternalMt || route.category == .sharedTrunk
+            }
+        } else {
+            guard state.lineageViewMode != .familyOnly else { return false }
+            switch state.lineageFilter {
+            case .all, .archaic: return true
+            case .paternalY:     return route.category == .paternalY || route.category == .combinedGlobal
+            case .maternalMt:    return route.category == .maternalMt || route.category == .combinedGlobal
+            }
+        }
+    }
+
+    private func nodePassesFilter(_ node: LineageNode) -> Bool {
+        if node.isConvergenceStar {
+            return state.lineageViewMode != .globalOnly && (state.lineageShowAhnY || state.lineageShowAhnMt || state.lineageShowLeeMt)
+        }
+        if node.isArchaic {
+            if state.lineageViewMode == .familyOnly { return false }
+            return state.lineageFilter == .all || state.lineageFilter == .archaic
+        }
+        if node.isFamily {
+            guard state.lineageViewMode != .globalOnly || node.familyBranch == .sharedTrunk else { return false }
+            if !isLineageBranchEnabled(node.familyBranch) { return false }
+            switch state.lineageFilter {
+            case .all:        return true
+            case .archaic:    return node.prominent
+            case .paternalY:  return node.category == .paternalY || node.category == .sharedTrunk
+            case .maternalMt: return node.category == .maternalMt || node.category == .sharedTrunk
+            }
+        } else {
+            guard state.lineageViewMode != .familyOnly else { return false }
+            switch state.lineageFilter {
+            case .all:        return true
+            case .archaic:    return false
+            case .paternalY:  return node.category == .paternalY || node.category == .combinedGlobal
+            case .maternalMt: return node.category == .maternalMt || node.category == .combinedGlobal
+            }
+        }
+    }
+
+    private func hexToRGB(_ hex: UInt32) -> SIMD3<Float> {
+        SIMD3<Float>(
+            Float((hex >> 16) & 0xFF) / 255.0,
+            Float((hex >> 8) & 0xFF) / 255.0,
+            Float(hex & 0xFF) / 255.0
+        )
+    }
+
+    func rebuildLineageGeometry() {
+        var ribbonVerts: [LineageRibbonVertexGPU] = []
+        let viewMode = state.lineageViewMode
+        let archaicFocus = (state.lineageFilter == .archaic)
+
+        // Draw global routes first (underneath), then Ahn/Lee family routes on top so family arcs never get occluded!
+        let orderedRoutes = HumanLineageCatalog.routes.sorted { (!$0.isFamily && $1.isFamily) }
+
+        for route in orderedRoutes where routePassesFilter(route) {
+            let wps = route.waypoints
+            guard wps.count >= 2 else { continue }
+
+            let isFamHighlight = route.isFamily && (viewMode != .globalOnly)
+            let radius: Float = isFamHighlight ? 1.0145 : 1.0088
+            let halfW: Float = {
+                if isFamHighlight {
+                    return (viewMode == .familyOnly) ? 0.0098 : 0.0086
+                } else {
+                    return (viewMode == .globalOnly) ? 0.0074 : 0.0046
+                }
+            }()
+            let baseAlpha: Float = {
+                if archaicFocus { return isFamHighlight ? 0.42 : 0.28 }
+                if isFamHighlight { return 0.96 }
+                return (viewMode == .globalOnly) ? 0.90 : 0.50
+            }()
+            let rgb = hexToRGB(route.colorHex)
+            let col = SIMD4<Float>(rgb.x, rgb.y, rgb.z, baseAlpha)
+            let flags: Float = (isFamHighlight ? 2.0 : 0.0) + (route.dashed ? 1.0 : 0.0)
+
+            // Convert waypoints to 3D unit Cartesian coordinates first -> handles 180° antimeridian seamlessly!
+            let ctrlPts: [SIMD3<Float>] = wps.map { sphericalXYZ(lonDeg: $0.lon, latDeg: $0.lat, radius: 1.0) }
+            let ctrlAges: [Float] = wps.map { Float($0.ageKya) }
+
+            // Sample smooth spherical Catmull-Rom spline
+            var sampledPos: [SIMD3<Float>] = []
+            var sampledAge: [Float] = []
+            let subSteps = 16
+            let n = ctrlPts.count
+            for i in 0..<(n - 1) {
+                let p0 = ctrlPts[max(0, i - 1)]
+                let p1 = ctrlPts[i]
+                let p2 = ctrlPts[i + 1]
+                let p3 = ctrlPts[min(n - 1, i + 2)]
+                let a1 = ctrlAges[i]
+                let a2 = ctrlAges[i + 1]
+                let stepCount = (i == n - 2) ? subSteps : (subSteps - 1)
+                for s in 0...stepCount {
+                    let t = Float(s) / Float(subSteps)
+                    let t2 = t * t
+                    let t3 = t2 * t
+                    let raw = 0.5 * (
+                        (2.0 * p1) +
+                        (-p0 + p2) * t +
+                        (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+                        (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+                    )
+                    let unitP = (simd_length_squared(raw) > 1e-6) ? simd_normalize(raw) : p1
+                    sampledPos.append(unitP)
+                    sampledAge.append(a1 + (a2 - a1) * t)
+                }
+            }
+            guard sampledPos.count >= 2 else { continue }
+
+            // Compute cumulative arc length for clean uniform chevron & dash spacing
+            var cumLen = [Float](repeating: 0, count: sampledPos.count)
+            for i in 1..<sampledPos.count {
+                cumLen[i] = cumLen[i - 1] + simd_length(sampledPos[i] - sampledPos[i - 1])
+            }
+            let totalLen = max(0.001, cumLen.last ?? 1.0)
+
+            // Extrude tangent-space ribbon quads (6 verts per quad)
+            var leftPts: [SIMD3<Float>] = []
+            var rightPts: [SIMD3<Float>] = []
+            leftPts.reserveCapacity(sampledPos.count)
+            rightPts.reserveCapacity(sampledPos.count)
+            for i in 0..<sampledPos.count {
+                let p = sampledPos[i]
+                let prev = sampledPos[max(0, i - 1)]
+                let next = sampledPos[min(sampledPos.count - 1, i + 1)]
+                let tanVec = next - prev
+                let bRaw = simd_cross(p, tanVec)
+                let binorm = (simd_length_squared(bRaw) > 1e-8) ? simd_normalize(bRaw) : SIMD3<Float>(0, 1, 0)
+                let cPos = p * radius
+                leftPts.append(cPos - binorm * halfW)
+                rightPts.append(cPos + binorm * halfW)
+            }
+
+            for i in 0..<(sampledPos.count - 1) {
+                let along0 = cumLen[i] / totalLen
+                let along1 = cumLen[i + 1] / totalLen
+                let v0L = LineageRibbonVertexGPU(position: leftPts[i],      color: col, uvProgress: SIMD4(-1, along0, sampledAge[i],     flags))
+                let v0R = LineageRibbonVertexGPU(position: rightPts[i],     color: col, uvProgress: SIMD4( 1, along0, sampledAge[i],     flags))
+                let v1L = LineageRibbonVertexGPU(position: leftPts[i + 1],  color: col, uvProgress: SIMD4(-1, along1, sampledAge[i + 1], flags))
+                let v1R = LineageRibbonVertexGPU(position: rightPts[i + 1], color: col, uvProgress: SIMD4( 1, along1, sampledAge[i + 1], flags))
+                ribbonVerts.append(contentsOf: [v0L, v0R, v1R, v0L, v1R, v1L])
+            }
+        }
+
+        lineageRibbonVertexCount = ribbonVerts.count
+        if !ribbonVerts.isEmpty {
+            lineageRibbonVB = device.makeBuffer(bytes: ribbonVerts,
+                                                length: ribbonVerts.count * MemoryLayout<LineageRibbonVertexGPU>.stride,
+                                                options: .storageModeShared)
+        } else {
+            lineageRibbonVB = nil
+        }
+
+        // Build glowing 3D Node Beacons (Global nodes first, Family nodes & Seoul Star on top!)
+        var nodeVerts: [LineageNodeVertexGPU] = []
+        let orderedNodes = HumanLineageCatalog.nodes.sorted { a, b in
+            if a.isConvergenceStar != b.isConvergenceStar { return !a.isConvergenceStar }
+            if a.isFamily != b.isFamily { return !a.isFamily }
+            return a.ageKya > b.ageKya
+        }
+        for node in orderedNodes where nodePassesFilter(node) {
+            let isSel = (state.selectedLineageNodeId == node.id)
+            let isFamHighlight = node.isFamily && (viewMode != .globalOnly)
+            let r: Float = node.isConvergenceStar ? 1.018 : (isFamHighlight ? 1.016 : 1.011)
+            let pos = sphericalXYZ(lonDeg: node.lon, latDeg: node.lat, radius: r)
+            let rgb = hexToRGB(node.colorHex)
+            let alpha: Float = (node.isConvergenceStar || isFamHighlight || node.isArchaic || viewMode == .globalOnly) ? 1.0 : 0.78
+            let ptSize: Float = {
+                if node.isConvergenceStar { return isSel ? 28.0 : 24.0 }
+                if node.isArchaic { return isSel ? 20.0 : 16.0 }
+                if isFamHighlight { return isSel ? 21.0 : (node.prominent ? 16.5 : 13.0) }
+                return isSel ? 18.0 : 12.5
+            }()
+            let kind: Float = node.isConvergenceStar ? 2.0 : (node.isArchaic ? 3.0 : (isFamHighlight ? 1.0 : 0.0))
+            nodeVerts.append(LineageNodeVertexGPU(
+                position: pos,
+                color: SIMD4<Float>(rgb.x, rgb.y, rgb.z, alpha),
+                meta: SIMD4<Float>(ptSize, Float(node.ageKya), kind, isSel ? 1.0 : 0.0)
+            ))
+        }
+        lineageNodeVertexCount = nodeVerts.count
+        if !nodeVerts.isEmpty {
+            lineageNodeVB = device.makeBuffer(bytes: nodeVerts,
+                                              length: nodeVerts.count * MemoryLayout<LineageNodeVertexGPU>.stride,
+                                              options: .storageModeShared)
+        } else {
+            lineageNodeVB = nil
+        }
+    }
+
+    private func projectLineageLabels(viewSizePt: CGSize, offsetNDC: Float) -> [LineageScreenLabel] {
+        guard viewSizePt.width > 120, viewSizePt.height > 120 else { return [] }
+        let aspect = Float(viewSizePt.width / viewSizePt.height)
+        let model = modelMatrix()
+        let vp = viewProjMatrix(aspect: aspect, offsetNDC: offsetNDC)
+        let cam = SIMD3<Float>(0, 0, Float(dist))
+        let timeKya = state.lineageTimeKya
+        let zoomTight = zoomRatio < 0.74
+
+        // Prioritize Seoul Star, selected node, prominent family nodes, archaic nodes, then secondary nodes
+        let prioritized = HumanLineageCatalog.nodes.filter { nodePassesFilter($0) }.sorted { a, b in
+            let sa = (a.id == state.selectedLineageNodeId)
+            let sb = (b.id == state.selectedLineageNodeId)
+            if sa != sb { return sa }
+            if a.isConvergenceStar != b.isConvergenceStar { return a.isConvergenceStar }
+            if a.prominent != b.prominent { return a.prominent }
+            if a.isFamily != b.isFamily { return a.isFamily }
+            return a.ageKya < b.ageKya
+        }
+
+        var out: [LineageScreenLabel] = []
+        var occupied: [CGRect] = []
+        let minX: CGFloat = 234.0
+        let maxX: CGFloat = state.showCosmicTimeline ? (viewSizePt.width - 394.0) : (viewSizePt.width - 34.0)
+
+        for node in prioritized {
+            // Only show labels for nodes already reached by the current timeline!
+            guard node.ageKya >= timeKya - 1.5 else { continue }
+            let isSel = (node.id == state.selectedLineageNodeId)
+            // When zoomed out, only show prominent/star/selected labels so the globe stays uncluttered!
+            if !zoomTight && !node.prominent && !node.isConvergenceStar && !isSel && state.lineageViewMode != .familyOnly {
+                continue
+            }
+
+            let lp = sphericalXYZ(lonDeg: node.lon, latDeg: node.lat, radius: 1.016)
+            let wp = (model * SIMD4<Float>(lp, 1.0)).xyz
+            let n = simd_normalize((model * SIMD4<Float>(simd_normalize(lp), 0.0)).xyz)
+            let toCam = simd_normalize(cam - wp)
+            guard simd_dot(n, toCam) > 0.24 else { continue }
+
+            let clip = vp * SIMD4<Float>(wp, 1.0)
+            guard clip.w > 0.1 else { continue }
+            let ndc = clip.xyz / clip.w
+            guard ndc.x > -0.92 && ndc.x < 0.92 && ndc.y > -0.88 && ndc.y < 0.88 else { continue }
+
+            let sx = CGFloat(ndc.x * 0.5 + 0.5) * viewSizePt.width
+            let sy = CGFloat(0.5 - ndc.y * 0.5) * viewSizePt.height
+            guard sx > minX && sx < maxX && sy > 76.0 && sy < (viewSizePt.height - 102.0) else { continue }
+
+            // Smart screen-space collision avoidance so East Asia labels never overlap!
+            let boxW: CGFloat = node.isConvergenceStar ? 108 : 88
+            let boxH: CGFloat = 28
+            let candidateRect = CGRect(x: sx - boxW * 0.45, y: sy - boxH * 0.5, width: boxW, height: boxH)
+            if !isSel && !node.isConvergenceStar && occupied.contains(where: { $0.intersects(candidateRect) }) {
+                continue
+            }
+            occupied.append(candidateRect)
+
+            out.append(LineageScreenLabel(
+                id: "ln_\(node.id)",
+                nodeId: node.id,
+                badgeText: node.haplogroup,
+                subtitle: node.ageLabel,
+                position: CGPoint(x: sx, y: sy),
+                accentHex: node.colorHex,
+                isFamily: node.isFamily,
+                isStar: node.isConvergenceStar,
+                isArchaic: node.isArchaic,
+                selected: isSel
+            ))
+        }
+        return out
     }
 
     private func projectFutureCityLabels(viewSizePt: CGSize, offsetNDC: Float) -> [FutureCityScreenLabel] {
@@ -1217,8 +1567,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // 6. Capital Dots & 7. Planted Flags (smoothly fade in/out with verifiedWeight & cosmic zoom!)
-        if verW > 0.005 && state.showCapitals && s < 0.17 {
+        // 6. Capital Dots & 7. Planted Flags (smoothly fade in/out with verifiedWeight, cosmic zoom & lineage mode!)
+        if verW > 0.005 && state.showCapitals && s < 0.17 && renderedLineageAlpha < 0.45 {
             enc.setRenderPipelineState(dotPipeline)
             enc.setDepthStencilState(depthAlwaysNoWrite)
             enc.setCullMode(.none)
@@ -1240,6 +1590,42 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 enc.setVertexTexture(presentTerrainTex, index: 2)
                 enc.setFragmentTexture(flagsTexture, index: 0)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: state.plantedCapitals.count)
+            }
+        }
+
+        // 7B. 3D Geodesic Human Lineage Migration Ribbons & Haplogroup Node Beacons (Global + Ahn/Lee Family!)
+        if drawEarth && renderedLineageAlpha > 0.005 && vecScaleFade > 0.01 {
+            var lineageParams = SIMD4<Float>(
+                Float(state.lineageTimeKya),
+                Float(animTime),
+                renderedLineageAlpha * vecScaleFade,
+                scale
+            )
+            if let rvb = lineageRibbonVB, lineageRibbonVertexCount > 0 {
+                enc.setRenderPipelineState(lineageRibbonPipeline)
+                enc.setDepthStencilState(depthReadOnly)
+                enc.setCullMode(.none)
+                enc.setVertexBuffer(rvb, offset: 0, index: 0)
+                enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+                enc.setVertexBytes(&lineageParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+                enc.setVertexTexture(activeTexA, index: 0)
+                enc.setVertexTexture(activeTexB, index: 1)
+                enc.setVertexTexture(presentTerrainTex, index: 2)
+                enc.setFragmentBytes(&lineageParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: lineageRibbonVertexCount)
+            }
+            if let nvb = lineageNodeVB, lineageNodeVertexCount > 0 {
+                enc.setRenderPipelineState(lineageNodePipeline)
+                enc.setDepthStencilState(depthAlwaysNoWrite)
+                enc.setCullMode(.none)
+                enc.setVertexBuffer(nvb, offset: 0, index: 0)
+                enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+                enc.setVertexBytes(&lineageParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+                enc.setVertexTexture(activeTexA, index: 0)
+                enc.setVertexTexture(activeTexB, index: 1)
+                enc.setVertexTexture(presentTerrainTex, index: 2)
+                enc.setFragmentBytes(&lineageParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                enc.drawPrimitives(type: .point, vertexStart: 0, vertexCount: lineageNodeVertexCount)
             }
         }
 

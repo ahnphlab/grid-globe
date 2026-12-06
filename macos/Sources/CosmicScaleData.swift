@@ -7,6 +7,7 @@ enum RightPanelTab: String, CaseIterable, Identifiable {
     case astronomy
     case timeline
     case future
+    case lineage
     var id: String { rawValue }
 }
 

@@ -122,6 +122,41 @@ final class AppState: ObservableObject {
     @Published var selectedFutureCityId: String? = "seoul"
     @Published var futureCityLabels: [FutureCityScreenLabel] = []
 
+    // Human Lineage Phylogeography (300 kya -> Present) & Ahn (♂) / Lee (♀) Personal Family Lineages
+    @Published var lineageViewMode: LineageViewMode = .combined {
+        didSet { renderer?.rebuildLineageGeometry(); renderer?.markDirty() }
+    }
+    @Published var lineageFilter: LineageTrackFilter = .all {
+        didSet { renderer?.rebuildLineageGeometry(); renderer?.markDirty() }
+    }
+    @Published var lineageTimeKya: Double = 0.0 {
+        didSet { renderer?.markDirty() }
+    }
+    @Published var lineagePlaying: Bool = false {
+        didSet { renderer?.markDirty() }
+    }
+    @Published var lineageSyncIceAgeCoast: Bool = true {
+        didSet { renderer?.markDirty() }
+    }
+    @Published var lineageShowAhnY: Bool = true {
+        didSet { renderer?.rebuildLineageGeometry(); renderer?.markDirty() }
+    }
+    @Published var lineageShowAhnMt: Bool = true {
+        didSet { renderer?.rebuildLineageGeometry(); renderer?.markDirty() }
+    }
+    @Published var lineageShowLeeMt: Bool = true {
+        didSet { renderer?.rebuildLineageGeometry(); renderer?.markDirty() }
+    }
+    @Published var selectedLineageNodeId: String? = "fam_seoul" {
+        didSet { renderer?.rebuildLineageGeometry(); renderer?.markDirty() }
+    }
+    @Published var selectedLineageChapterId: String = "ch5_eastasia"
+    @Published var lineageLabels: [LineageScreenLabel] = []
+
+    var isLineageActive: Bool {
+        mode == .drift && rightPanelTab == .lineage && cosmicScale < 0.25 && abs(cosmicTimeGa) < 0.01
+    }
+
     @Published var playing: Bool = false
     @Published var speed: Double = 1.0
 
@@ -246,6 +281,8 @@ final class AppState: ObservableObject {
         if mode != .drift { mode = .drift }
         futureScenario = .present
         futureCityLabels = []
+        lineagePlaying = false
+        lineageLabels = []
         cosmicGenesisLinked = true
         showCosmicTimeline = true
         rightPanelTab = .astronomy
@@ -289,6 +326,8 @@ final class AppState: ObservableObject {
     func restartPangaea() {
         futureScenario = .present
         futureCityLabels = []
+        lineagePlaying = false
+        lineageLabels = []
         cosmicJourney = .none
         cosmicScale = 0.0
         renderer?.snapToEarthCamera()
@@ -308,6 +347,8 @@ final class AppState: ObservableObject {
         if idx > 0 {
             futureScenario = .present
             futureCityLabels = []
+            lineagePlaying = false
+            lineageLabels = []
         }
         if mode != .drift { mode = .drift }
         if idx == 0 {
@@ -465,6 +506,8 @@ final class AppState: ObservableObject {
         if mode != .drift { mode = .drift }
         playing = false
         cosmicJourney = .none
+        lineagePlaying = false
+        lineageLabels = []
         showCosmicTimeline = true
         withAnimation(.easeInOut(duration: 0.25)) {
             rightPanelTab = .future
@@ -483,6 +526,8 @@ final class AppState: ObservableObject {
         if mode != .drift { mode = .drift }
         playing = false
         cosmicJourney = .none
+        lineagePlaying = false
+        lineageLabels = []
         showCosmicTimeline = true
         withAnimation(.easeInOut(duration: 0.25)) {
             rightPanelTab = .future
@@ -495,10 +540,114 @@ final class AppState: ObservableObject {
             cosmicTimeGa = 0.0
             timeMa = 0.0
         }
-        // Automatically switch to Relief terrain when entering a Future Climate Scenario from stepped if user hasn't picked curved/relief?
-        // Actually all 3 styles respond live to sea-level rise/drop & ice sheets, so we preserve user's chosen style!
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         renderer?.markDirty()
+    }
+
+    func openHumanLineageTab(focusFamilyOnly: Bool = false) {
+        if mode != .drift { mode = .drift }
+        playing = false
+        cosmicJourney = .none
+        futureScenario = .present
+        futureCityLabels = []
+        showCosmicTimeline = true
+        if focusFamilyOnly {
+            lineageViewMode = .familyOnly
+        }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            rightPanelTab = .lineage
+        }
+        if cosmicScale > 0.05 {
+            renderer?.animateCosmicScale(to: 0.0)
+        }
+        if abs(cosmicTimeGa) > 0.005 || abs(timeMa) > 0.05 {
+            cosmicTimeGa = 0.0
+            timeMa = 0.0
+        }
+        renderer?.rebuildLineageGeometry()
+        // Frame Eurasia smoothly so Out-of-Africa through East Asia & Seoul reads immediately!
+        renderer?.flyTo(lon: 96.0, lat: 28.0, targetZoomRatio: 0.88)
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        renderer?.markDirty()
+    }
+
+    func startLineagePlayback(familyFocus: Bool = false) {
+        if mode != .drift { mode = .drift }
+        playing = false
+        cosmicJourney = .none
+        futureScenario = .present
+        showCosmicTimeline = true
+        if rightPanelTab != .lineage {
+            withAnimation(.easeInOut(duration: 0.22)) { rightPanelTab = .lineage }
+        }
+        if cosmicScale > 0.05 { renderer?.animateCosmicScale(to: 0.0) }
+        if abs(cosmicTimeGa) > 0.005 { cosmicTimeGa = 0.0; timeMa = 0.0 }
+        if familyFocus {
+            lineageViewMode = .combined
+            lineageFilter = .all
+            lineageShowAhnY = true
+            lineageShowAhnMt = true
+            lineageShowLeeMt = true
+            lineageTimeKya = 90.0
+            renderer?.flyTo(lon: 96.0, lat: 29.0, targetZoomRatio: 0.84)
+        } else {
+            if lineageTimeKya < 2.0 {
+                lineageTimeKya = (lineageViewMode == .familyOnly) ? 90.0 : 240.0
+            }
+        }
+        lineagePlaying = true
+        renderer?.rebuildLineageGeometry()
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        renderer?.markDirty()
+    }
+
+    func toggleLineagePlayback() {
+        if lineagePlaying {
+            lineagePlaying = false
+        } else {
+            startLineagePlayback(familyFocus: false)
+        }
+    }
+
+    func focusLineageNode(_ node: LineageNode, jumpTime: Bool = false) {
+        selectedLineageNodeId = node.id
+        selectedLineageChapterId = node.chapterId
+        if mode != .drift { mode = .drift }
+        playing = false
+        cosmicJourney = .none
+        lineagePlaying = false
+        if cosmicScale > 0.05 { renderer?.animateCosmicScale(to: 0.0) }
+        if abs(cosmicTimeGa) > 0.005 { cosmicTimeGa = 0.0; timeMa = 0.0 }
+        if jumpTime {
+            lineageTimeKya = max(0.0, node.ageKya - 0.5)
+        } else if lineageTimeKya > node.ageKya {
+            // Make sure the clicked node is already revealed on the timeline!
+            lineageTimeKya = max(0.0, node.ageKya - 0.5)
+        }
+        let zr: Double = node.isConvergenceStar ? 0.56 : (node.isFamily ? 0.64 : 0.72)
+        renderer?.flyTo(lon: node.lon, lat: node.lat, targetZoomRatio: zr)
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    func focusLineageChapter(_ chapter: LineageChapter) {
+        selectedLineageChapterId = chapter.id
+        if mode != .drift { mode = .drift }
+        playing = false
+        cosmicJourney = .none
+        lineagePlaying = false
+        if cosmicScale > 0.05 { renderer?.animateCosmicScale(to: 0.0) }
+        if abs(cosmicTimeGa) > 0.005 { cosmicTimeGa = 0.0; timeMa = 0.0 }
+        if lineageTimeKya > chapter.targetKya {
+            lineageTimeKya = chapter.targetKya
+        }
+        renderer?.flyTo(lon: chapter.focusLon, lat: chapter.focusLat, targetZoomRatio: chapter.focusZoom)
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    func focusLineageCamera(lon: Double, lat: Double, zoom: Double) {
+        if mode != .drift { mode = .drift }
+        if cosmicScale > 0.05 { renderer?.animateCosmicScale(to: 0.0) }
+        renderer?.flyTo(lon: lon, lat: lat, targetZoomRatio: zoom)
     }
 
     func focusFutureCity(_ city: FutureCityProjection) {

@@ -2022,3 +2022,215 @@ fragment float4 cosmicBodyFrag(CosmicBodyOut in [[stage_in]],
         return float4(cmbCol * (0.95 + 0.35 * fresnel) + horizonRim, clamp(shellAlpha + bbBoost * 0.12 * alphaMaster, 0.0, 0.94));
     }
 }
+
+// ============================================================================
+// 11. 3D Geodesic Human Lineage Migration Ribbons & Haplogroup Node Beacons
+// ============================================================================
+
+struct LineageRibbonVertex {
+    float3 position   [[attribute(0)]];
+    float4 color      [[attribute(1)]];
+    float4 uvProgress [[attribute(2)]]; // x=across(-1..1), y=along(0..1), z=ageKya, w=flags(0=glb,1=glbDash,2=fam,3=famDash)
+};
+
+struct LineageRibbonOut {
+    float4 position   [[position]];
+    float4 color;
+    float4 uvProgress;
+    float  vis;
+};
+
+vertex LineageRibbonOut lineageRibbonVert(LineageRibbonVertex v [[stage_in]],
+                                          constant Uniforms& u [[buffer(1)]],
+                                          constant float4& lineageParams [[buffer(2)]], // x=timeKya, y=animTime, z=masterAlpha, w=pixelScale
+                                          texture2d<float> texA [[texture(0)]],
+                                          texture2d<float> texB [[texture(1)]],
+                                          texture2d<float> presentTex [[texture(2)]]) {
+    LineageRibbonOut out;
+    float3 pos = v.position;
+    float3 unitP = normalize(pos);
+    if (u.phaseBlend.w > 0.0001) {
+        float h = sampleVertexElevation(uvFromUnitDir(unitP), unitP, u, texA, texB, presentTex);
+        pos = pos * (1.0 + h * u.phaseBlend.w);
+    }
+    float4 wp = u.model * float4(pos, 1.0);
+    float3 n = normalize((u.model * float4(unitP, 0.0)).xyz);
+    float3 toCam = normalize(u.cameraPos.xyz - wp.xyz);
+    float facing = dot(n, toCam);
+    out.position = u.viewProj * wp;
+    out.color = v.color;
+    out.uvProgress = v.uvProgress;
+    out.vis = smoothstep(-0.04, 0.12, facing) * lineageParams.z;
+    return out;
+}
+
+fragment float4 lineageRibbonFrag(LineageRibbonOut in [[stage_in]],
+                                  constant float4& lineageParams [[buffer(1)]]) {
+    if (in.vis < 0.005) discard_fragment();
+
+    float timeKya  = lineageParams.x;
+    float animTime = lineageParams.y;
+    float across   = abs(in.uvProgress.x);
+    float along    = in.uvProgress.y;
+    float vAge     = in.uvProgress.z;
+    int   flags    = int(round(in.uvProgress.w));
+    bool  isDashed = (flags == 1 || flags == 3);
+    bool  isFamily = (flags == 2 || flags == 3);
+
+    // Smooth temporal reveal: older (higher kya) appears first as time advances from 300 -> 0 kya
+    float reveal = smoothstep(timeKya - 2.2, timeKya + 1.0, vAge);
+    if (reveal < 0.005) discard_fragment();
+
+    // Dashed pattern for uncertain / debated corridors (Sinai, O-F8 Korean arrival, Y1 southward)
+    float dashMask = 1.0;
+    if (isDashed) {
+        float phase = fract(along * 11.0 - animTime * 0.22);
+        dashMask = smoothstep(0.08, 0.16, phase) * (1.0 - smoothstep(0.64, 0.72, phase));
+        if (dashMask < 0.02) discard_fragment();
+    }
+
+    // Crisp anti-aliased ribbon silhouette: dark contrast casing + vibrant core + luminous directional chevrons
+    float outerEdge = 1.0 - smoothstep(0.76, 1.00, across);
+    float innerBody = 1.0 - smoothstep(0.46, 0.70, across);
+    float centerBeam = 1.0 - smoothstep(0.0, 0.26, across);
+
+    // Sleek analytical forward-pointing chevrons (>>>) gliding along migration direction!
+    float pulseFreq = isFamily ? 6.5 : 4.5;
+    float pulseSpeed = isFamily ? 0.55 : 0.36;
+    float chevronCoord = fract(along * pulseFreq - animTime * pulseSpeed + across * 0.34);
+    float chevron = smoothstep(0.64, 0.90, chevronCoord) * (1.0 - smoothstep(0.90, 0.98, chevronCoord));
+
+    // Active leading migration wavefront glow when scrubbing/playing in the past
+    float frontDist = abs(vAge - timeKya);
+    float frontier = (timeKya > 0.6) ? exp(-frontDist * frontDist * 0.32) : 0.0;
+
+    float3 casingCol = float3(0.04, 0.07, 0.13);
+    float3 baseCol = in.color.rgb;
+    float3 col = mix(casingCol, baseCol, innerBody);
+    col = mix(col, mix(baseCol, float3(1.0), 0.72), centerBeam * (isFamily ? 0.42 : 0.22));
+    col += mix(baseCol, float3(1.0, 0.98, 0.90), 0.78) * chevron * innerBody * (isFamily ? 0.55 : 0.30);
+    col = mix(col, float3(1.0, 0.95, 0.76), frontier * 0.85);
+
+    float alpha = outerEdge * in.color.a * reveal * dashMask * in.vis;
+    // Slight casing opacity boost so family routes stay vivid over white LGM ice sheets
+    if (isFamily) alpha = clamp(alpha * 1.10, 0.0, 0.98);
+    if (alpha < 0.006) discard_fragment();
+    return float4(col, alpha);
+}
+
+struct LineageNodeVertex {
+    float3 position [[attribute(0)]];
+    float4 color    [[attribute(1)]];
+    float4 meta     [[attribute(2)]]; // x=pointSizePt, y=ageKya, z=kind(0=glb,1=fam,2=star,3=archaic), w=selected
+};
+
+struct LineageNodeOut {
+    float4 position  [[position]];
+    float  pointSize [[point_size]];
+    float4 color;
+    float4 meta;
+    float  vis;
+};
+
+vertex LineageNodeOut lineageNodeVert(LineageNodeVertex v [[stage_in]],
+                                      constant Uniforms& u [[buffer(1)]],
+                                      constant float4& lineageParams [[buffer(2)]],
+                                      texture2d<float> texA [[texture(0)]],
+                                      texture2d<float> texB [[texture(1)]],
+                                      texture2d<float> presentTex [[texture(2)]]) {
+    LineageNodeOut out;
+    float3 pos = v.position;
+    float3 unitP = normalize(pos);
+    if (u.phaseBlend.w > 0.0001) {
+        float h = sampleVertexElevation(uvFromUnitDir(unitP), unitP, u, texA, texB, presentTex);
+        pos = pos * (1.0 + h * u.phaseBlend.w + 0.003);
+    }
+    float4 wp = u.model * float4(pos, 1.0);
+    float3 n = normalize((u.model * float4(unitP, 0.0)).xyz);
+    float3 toCam = normalize(u.cameraPos.xyz - wp.xyz);
+    float facing = dot(n, toCam);
+
+    float timeKya = lineageParams.x;
+    float reveal = smoothstep(timeKya - 2.0, timeKya + 1.0, v.meta.y);
+    float vis = smoothstep(0.04, 0.16, facing) * lineageParams.z * reveal;
+
+    out.position = u.viewProj * wp;
+    out.color = v.color;
+    out.meta = v.meta;
+    out.vis = vis;
+    float pxScale = max(1.0, lineageParams.w);
+    out.pointSize = (vis > 0.01) ? (v.meta.x * pxScale) : 0.0;
+    return out;
+}
+
+fragment float4 lineageNodeFrag(LineageNodeOut in [[stage_in]],
+                                constant float4& lineageParams [[buffer(1)]],
+                                float2 pc [[point_coord]]) {
+    if (in.vis < 0.01) discard_fragment();
+    float2 p = pc * 2.0 - 1.0; // -1..+1
+    float r = length(p);
+    if (r > 1.0) discard_fragment();
+
+    float animTime = lineageParams.y;
+    int kind = int(round(in.meta.z));
+    bool selected = (in.meta.w > 0.5);
+
+    if (kind == 2) {
+        // Crisp 5-Pointed Golden Convergence Star SDF (★ 오늘 · 서울)
+        float2 sp = float2(p.x, -p.y); // +y up
+        const float2 k1 = float2(0.809016994375, -0.587785252292);
+        const float2 k2 = float2(-k1.x, k1.y);
+        sp.x = abs(sp.x);
+        sp -= 2.0 * max(dot(k1, sp), 0.0) * k1;
+        sp -= 2.0 * max(dot(k2, sp), 0.0) * k2;
+        sp.x = abs(sp.x);
+        sp.y -= 0.74; // outer star tip radius
+        float2 ba = 0.44 * float2(-k1.y, k1.x) - float2(0.0, 1.0);
+        float h = clamp(dot(sp, ba) / dot(ba, ba), 0.0, 0.74);
+        float starDist = length(sp - ba * h) * sign(sp.y * ba.x - sp.x * ba.y);
+
+        float starFill   = 1.0 - smoothstep(-0.02, 0.04, starDist);
+        float starBorder = 1.0 - smoothstep(0.04, 0.11, starDist);
+        float halo = exp(-r * r * 3.4) * (0.58 + 0.18 * sin(animTime * 3.0));
+        float3 col = mix(float3(0.07, 0.08, 0.14), float3(1.0, 0.84, 0.18), starFill);
+        col = mix(col, float3(1.0, 0.99, 0.90), smoothstep(0.32, 0.0, r) * starFill);
+        col += float3(1.0, 0.78, 0.15) * halo * 0.72;
+        float alpha = clamp(max(starBorder, halo) * in.vis, 0.0, 1.0);
+        if (alpha < 0.01) discard_fragment();
+        return float4(col, alpha);
+    }
+
+    if (kind == 3) {
+        // Archaic Hominin Admixture Diamond Beacon (Neanderthal / Denisovan)
+        float md = abs(p.x) + abs(p.y);
+        float outer = 1.0 - smoothstep(0.68, 0.84, md);
+        float inner = 1.0 - smoothstep(0.46, 0.58, md);
+        float core  = 1.0 - smoothstep(0.18, 0.28, md);
+        float3 col = mix(float3(0.05, 0.07, 0.12), float3(1.0, 0.94, 0.84), outer);
+        col = mix(col, in.color.rgb, inner);
+        col = mix(col, float3(1.0), core * 0.8);
+        float alpha = outer * in.color.a * in.vis;
+        if (alpha < 0.01) discard_fragment();
+        return float4(col, alpha);
+    }
+
+    // Standard & Family Circular Ring Beacons with Animated Selection Pulse
+    float pulseR = fract(animTime * 0.55);
+    float pulseRing = (selected || kind == 1)
+        ? (1.0 - smoothstep(0.0, 0.12, abs(r - (0.48 + pulseR * 0.46)))) * (1.0 - pulseR) * (selected ? 0.85 : 0.35)
+        : 0.0;
+
+    float darkBorder = 1.0 - smoothstep(0.56, 0.68, r);
+    float whiteRing  = 1.0 - smoothstep(0.44, 0.54, r);
+    float colorCore  = 1.0 - smoothstep(0.30, 0.38, r);
+    float glossDot   = 1.0 - smoothstep(0.0, 0.16, length(p - float2(-0.10, -0.10)));
+
+    float3 col = mix(float3(0.04, 0.07, 0.12), float3(0.98, 0.99, 1.0), whiteRing);
+    col = mix(col, in.color.rgb, colorCore);
+    col = mix(col, float3(1.0), glossDot * 0.55 * colorCore);
+    col += in.color.rgb * pulseRing;
+
+    float alpha = clamp(max(darkBorder, pulseRing) * in.color.a * in.vis, 0.0, 1.0);
+    if (alpha < 0.01) discard_fragment();
+    return float4(col, alpha);
+}
