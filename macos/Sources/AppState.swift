@@ -50,6 +50,9 @@ final class AppState: ObservableObject {
                 let ma = max(0.0, min(GeoCatalog.maxT, -cosmicTimeGa * 1000.0))
                 if abs(timeMa - ma) > 1e-4 { timeMa = ma }
             }
+            if !(renderer?.isSyncingToState ?? false) {
+                renderer?.syncLiveFromState()
+            }
             renderer?.markDirty()
         }
     }
@@ -58,6 +61,9 @@ final class AppState: ObservableObject {
             let ga = -timeMa / 1000.0
             if cosmicTimeGa >= -0.3205 && cosmicTimeGa <= 0.0005 {
                 if abs(cosmicTimeGa - ga) > 1e-6 { cosmicTimeGa = ga }
+            }
+            if !(renderer?.isSyncingToState ?? false) {
+                renderer?.syncLiveFromState()
             }
         }
     }
@@ -74,7 +80,7 @@ final class AppState: ObservableObject {
     // Multi-Scale Cosmic Zoom & Genesis Descent (s in 0.0 [Earth] .. 8.0 [Observable Universe Edge / Big Bang])
     @Published var cosmicScale: Double = CosmicScaleCatalog.maxScale {
         didSet {
-            if cosmicScale > 0.08 {
+            if cosmicScale > 0.08 && hoveredCapital != nil {
                 hoveredCapital = nil
             }
             if cosmicScale > 0.35 && oldValue <= 0.35 && rightPanelTab != .astronomy {
@@ -82,13 +88,16 @@ final class AppState: ObservableObject {
             } else if cosmicScale <= 0.12 && oldValue > 0.12 && rightPanelTab != .timeline {
                 withAnimation(.easeInOut(duration: 0.35)) { rightPanelTab = .timeline }
             }
-            if cosmicGenesisLinked && cosmicScale > 0.001 {
+            if cosmicGenesisLinked && cosmicScale > 0.001 && !(renderer?.isSyncingToState ?? false) {
                 let targetGa = (cosmicJourney == .descentToEarth)
                     ? CosmicScaleCatalog.descentTimeGa(forScale: cosmicScale)
                     : CosmicScaleCatalog.genesisTimeGa(forScale: cosmicScale)
                 if abs(cosmicTimeGa - targetGa) > 1e-4 {
                     cosmicTimeGa = targetGa
                 }
+            }
+            if !(renderer?.isSyncingToState ?? false) {
+                renderer?.syncLiveFromState()
             }
             renderer?.markDirty()
         }
@@ -130,7 +139,12 @@ final class AppState: ObservableObject {
         didSet { renderer?.rebuildLineageGeometry(); renderer?.markDirty() }
     }
     @Published var lineageTimeKya: Double = 0.0 {
-        didSet { renderer?.markDirty() }
+        didSet {
+            if !(renderer?.isSyncingToState ?? false) {
+                renderer?.syncLiveFromState()
+            }
+            renderer?.markDirty()
+        }
     }
     @Published var lineagePlaying: Bool = false {
         didSet { renderer?.markDirty() }

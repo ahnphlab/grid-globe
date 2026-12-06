@@ -339,7 +339,6 @@ struct ContentView: View {
                                 Text(CosmicScaleCatalog.formatPhysicalSpan(s: state.cosmicScale, lang: state.lang))
                                     .font(.system(size: 24, weight: .semibold))
                                     .monospacedDigit()
-                                    .contentTransition(.numericText())
 
                                 HStack(spacing: 6) {
                                     Text(state.cosmicGenesisLinked
@@ -472,8 +471,6 @@ struct ContentView: View {
                                 Text(CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang))
                                     .font(.system(size: 28, weight: .semibold))
                                     .monospacedDigit()
-                                    .contentTransition(.numericText())
-                                    .animation(.easeOut(duration: 0.12), value: CosmicCatalog.formatCosmicTime(state.cosmicTimeGa, lang: state.lang))
 
                                 if state.isVerifiedPlateRange {
                                     let period = GeoCatalog.period(at: state.timeMa)

@@ -54,7 +54,9 @@ final class InteractiveMTKView: MTKView {
         renderer.lonDeg += renderer.velLon
         renderer.latDeg = max(-89.5, min(89.5, renderer.latDeg + renderer.velLat))
         renderer.markDirty()
-        state?.hoveredCapital = nil
+        if state?.hoveredCapital != nil {
+            state?.hoveredCapital = nil
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -152,7 +154,7 @@ final class InteractiveMTKView: MTKView {
 }
 
 struct MetalGlobeView: NSViewRepresentable {
-    @ObservedObject var state: AppState
+    let state: AppState
 
     func makeCoordinator() -> Coordinator {
         Coordinator(state: state)
@@ -163,7 +165,8 @@ struct MetalGlobeView: NSViewRepresentable {
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
         view.sampleCount = 4
-        view.preferredFramesPerSecond = 120
+        let maxHz = NSScreen.main?.maximumFramesPerSecond ?? 60
+        view.preferredFramesPerSecond = max(60, min(120, maxHz))
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         view.layer?.isOpaque = true
@@ -176,7 +179,6 @@ struct MetalGlobeView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: InteractiveMTKView, context: Context) {
-        context.coordinator.renderer?.markDirty()
     }
 
     @MainActor

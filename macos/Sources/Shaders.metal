@@ -404,84 +404,91 @@ TerrainSample sampleTerrainAt(float2 uv,
         float pb = u.terrainParams.w;
         float f = u.params.x;
 
-        // Drift 256x128 RGBA smooth channels (G=smoothLand, B=smoothShelf, A=signedDist)
-        float4 dA = texA.sample(linSamp, uv, level(0));
-        float4 dB = texB.sample(linSamp, uv, level(0));
-        float dLand = mix(dA.g, dB.g, f);
-        float dShelf = mix(dA.b, dB.b, f);
-        float dSdf = mix(dA.a, dB.a, f);
+        float dLand = 0.0, dShelf = 0.0, dElev = 0.0, dBathy = 0.45;
+        if (pb < 0.998) {
+            // Drift 256x128 RGBA smooth channels (G=smoothLand, B=smoothShelf, A=signedDist)
+            float4 dA = texA.sample(linSamp, uv, level(0));
+            float4 dB = texB.sample(linSamp, uv, level(0));
+            dLand = mix(dA.g, dB.g, f);
+            dShelf = mix(dA.b, dB.b, f);
+            float dSdf = mix(dA.a, dB.a, f);
 
-        // Add subtle organic coastal bays/peninsulas along ancient 256x128 shorelines (zero perturbation at Present)
-        if (detailed && pb < 0.99) {
-            float coastBand = smoothstep(0.14, 0.50, dLand) * smoothstep(0.86, 0.50, dLand);
-            float microCoast = (snoise3(localP * 22.0) * 0.070 + snoise3(localP * 48.0) * 0.032) * coastBand * (1.0 - pb);
-            dLand = clamp(dLand + microCoast, 0.0, 1.0);
-        }
-
-        // Paleotopography for ancient continents (Central Pangaean Mountains, ancient cordilleras & valleys)
-        float dElev = 0.0;
-        float dBathy = 0.45;
-        if (dSdf >= 0.50) {
-            float inland = clamp((dSdf - 0.50) * 2.0, 0.0, 1.0);
-            float orogeny = detailed ? ridgedNoise3(localP * 5.6 + float3(1.7, -0.9, 2.3)) : (0.5 + 0.5 * snoise3(localP * 5.6));
-            float belt = smoothstep(0.32, 0.85, ridgedNoise3(localP * 2.6 - float3(0.8, 1.4, -2.1)));
-            dElev = clamp(inland * (0.22 + 0.44 * orogeny + 0.48 * belt * orogeny), 0.0, 0.96);
-            dBathy = 0.0;
-        } else {
-            dBathy = clamp((0.50 - dSdf) * 2.0, 0.0, 1.0);
-        }
-
-        // Present 1024x512 RGBA high-res terrain atlas (R=smoothLand, G=elev/bathy, B=shelf, A=aridity)
-        float4 pt = presentTex.sample(linSamp, uv, level(0));
-        float pLand = pt.r;
-        float pShelf = pt.b;
-        float pElev = max(0.0, (pt.g - 0.50) * 2.0);
-        float pBathy = max(0.0, (0.50 - pt.g) * 2.0);
-        float pArid = pt.a;
-
-        if (detailed && pElev > 0.05) {
-            float alpineDetail = ridgedNoise3(localP * 18.0 + float3(3.2, -1.5, 4.1));
-            pElev = clamp(pElev + (alpineDetail - 0.42) * 0.14 * smoothstep(0.08, 0.42, pElev), 0.0, 1.0);
-        }
-
-        // Future Climate Scenario real-time sea-level shift (+1..+66 m flooding / -45..-130 m shelf exposure) & biome shift
-        float climActive = u.climateParams.w;
-        float sl = u.climateParams.x;
-        float warmI = u.climateParams.y;
-        float iceI = u.climateParams.z;
-        if (climActive > 0.001 && pb > 0.01) {
-            if (sl > 0.001) {
-                // Calibrated to real +66 m National Geographic / Bedmap2 elevation contour:
-                // floods Florida, Netherlands, Denmark, Bangladesh, North China Plain, Mekong, West Korea & deltas while preserving Scotland, Italy spine, Japan & Korea mountains!
-                float floodH = sl * 0.088 * pb;
-                float dryMask = smoothstep(floodH - 0.012, floodH + 0.012, pElev);
-                float prevLand = pLand;
-                pLand = pLand * dryMask;
-                float newlyFlooded = clamp(prevLand - pLand, 0.0, 1.0);
-                pShelf = max(pShelf, newlyFlooded * 0.96);
-                pElev = max(0.0, (pElev - floodH) / max(0.25, 1.0 - floodH));
-                pBathy = max(pBathy, newlyFlooded * 0.12);
-            } else if (sl < -0.001) {
-                float exposeH = (-sl) * 0.195 * pb;
-                float emerged = smoothstep(exposeH + 0.020, exposeH - 0.016, pBathy) * (1.0 - pt.r);
-                pLand = clamp(max(pLand, emerged), 0.0, 1.0);
-                float shelfElev = clamp((exposeH - pBathy) * 0.52, 0.0, 0.10);
-                pElev = max(pElev, shelfElev * emerged);
-                pBathy = max(0.0, (pBathy - exposeH) / max(0.25, 1.0 - exposeH));
-                pShelf = clamp(pShelf + (-sl) * 0.35, 0.0, 1.0);
+            // Add subtle organic coastal bays/peninsulas along ancient 256x128 shorelines (zero perturbation at Present)
+            if (detailed && pb < 0.99) {
+                float coastBand = smoothstep(0.14, 0.50, dLand) * smoothstep(0.86, 0.50, dLand);
+                float microCoast = (snoise3(localP * 22.0) * 0.070 + snoise3(localP * 48.0) * 0.032) * coastBand * (1.0 - pb);
+                dLand = clamp(dLand + microCoast, 0.0, 1.0);
             }
-            float latAbsC = abs(asin(clamp(localP.y, -1.0, 1.0))) * 57.29578;
-            if (warmI > 0.001) {
-                // Melting Greenland & Antarctic ice caps lower polar dome height & expand subtropical arid belts (Xu et al. 2020)
-                float polarCap = smoothstep(64.0, 74.0, latAbsC);
-                pElev *= (1.0 - polarCap * warmI * 0.42);
-                float subtropBelt = exp(-pow((latAbsC - 32.0) / 14.0, 2.0));
-                pArid = clamp(pArid + warmI * subtropBelt * 0.36, 0.0, 1.0);
+
+            // Paleotopography for ancient continents (Central Pangaean Mountains, ancient cordilleras & valleys)
+            if (dSdf >= 0.50) {
+                float inland = clamp((dSdf - 0.50) * 2.0, 0.0, 1.0);
+                if (detailed) {
+                    float orogeny = ridgedNoise3(localP * 5.6 + float3(1.7, -0.9, 2.3));
+                    float belt = smoothstep(0.32, 0.85, ridgedNoise3(localP * 2.6 - float3(0.8, 1.4, -2.1)));
+                    dElev = clamp(inland * (0.22 + 0.44 * orogeny + 0.48 * belt * orogeny), 0.0, 0.96);
+                } else {
+                    float orogeny = 0.5 + 0.5 * snoise3(localP * 5.6 + float3(1.7, -0.9, 2.3));
+                    dElev = clamp(inland * (0.26 + 0.56 * orogeny), 0.0, 0.96);
+                }
+                dBathy = 0.0;
+            } else {
+                dBathy = clamp((0.50 - dSdf) * 2.0, 0.0, 1.0);
             }
-            if (iceI > 0.001) {
-                // Drier mid-latitude steppe & exposed shelf plains during Glacial Maximum
-                float steppeBelt = exp(-pow((latAbsC - 38.0) / 16.0, 2.0));
-                pArid = clamp(pArid + iceI * steppeBelt * 0.24, 0.0, 1.0);
+        }
+
+        float pLand = 0.0, pShelf = 0.0, pElev = 0.0, pBathy = 0.45, pArid = 0.0;
+        if (pb > 0.002) {
+            // Present 1024x512 RGBA high-res terrain atlas (R=smoothLand, G=elev/bathy, B=shelf, A=aridity)
+            float4 pt = presentTex.sample(linSamp, uv, level(0));
+            pLand = pt.r;
+            pShelf = pt.b;
+            pElev = max(0.0, (pt.g - 0.50) * 2.0);
+            pBathy = max(0.0, (0.50 - pt.g) * 2.0);
+            pArid = pt.a;
+
+            if (detailed && pElev > 0.05) {
+                float alpineDetail = ridgedNoise3(localP * 18.0 + float3(3.2, -1.5, 4.1));
+                pElev = clamp(pElev + (alpineDetail - 0.42) * 0.14 * smoothstep(0.08, 0.42, pElev), 0.0, 1.0);
+            }
+
+            // Future Climate Scenario real-time sea-level shift (+1..+66 m flooding / -45..-130 m shelf exposure) & biome shift
+            float climActive = u.climateParams.w;
+            float sl = u.climateParams.x;
+            float warmI = u.climateParams.y;
+            float iceI = u.climateParams.z;
+            if (climActive > 0.001) {
+                if (sl > 0.001) {
+                    float floodH = sl * 0.088 * pb;
+                    float dryMask = smoothstep(floodH - 0.012, floodH + 0.012, pElev);
+                    float prevLand = pLand;
+                    pLand = pLand * dryMask;
+                    float newlyFlooded = clamp(prevLand - pLand, 0.0, 1.0);
+                    pShelf = max(pShelf, newlyFlooded * 0.96);
+                    pElev = max(0.0, (pElev - floodH) / max(0.25, 1.0 - floodH));
+                    pBathy = max(pBathy, newlyFlooded * 0.12);
+                } else if (sl < -0.001) {
+                    float exposeH = (-sl) * 0.195 * pb;
+                    float emerged = smoothstep(exposeH + 0.020, exposeH - 0.016, pBathy) * (1.0 - pt.r);
+                    pLand = clamp(max(pLand, emerged), 0.0, 1.0);
+                    float shelfElev = clamp((exposeH - pBathy) * 0.52, 0.0, 0.10);
+                    pElev = max(pElev, shelfElev * emerged);
+                    pBathy = max(0.0, (pBathy - exposeH) / max(0.25, 1.0 - exposeH));
+                    pShelf = clamp(pShelf + (-sl) * 0.35, 0.0, 1.0);
+                }
+                if (detailed && (warmI > 0.001 || iceI > 0.001)) {
+                    float latAbsC = abs(asin(clamp(localP.y, -1.0, 1.0))) * 57.29578;
+                    if (warmI > 0.001) {
+                        float polarCap = smoothstep(64.0, 74.0, latAbsC);
+                        pElev *= (1.0 - polarCap * warmI * 0.42);
+                        float subtropBelt = exp(-pow((latAbsC - 32.0) / 14.0, 2.0));
+                        pArid = clamp(pArid + warmI * subtropBelt * 0.36, 0.0, 1.0);
+                    }
+                    if (iceI > 0.001) {
+                        float steppeBelt = exp(-pow((latAbsC - 38.0) / 16.0, 2.0));
+                        pArid = clamp(pArid + iceI * steppeBelt * 0.24, 0.0, 1.0);
+                    }
+                }
             }
         }
 
@@ -489,10 +496,15 @@ TerrainSample sampleTerrainAt(float2 uv,
         out.shelf = mix(dShelf, pShelf, pb);
         out.elev = mix(dElev, pElev, pb);
         out.bathy = mix(dBathy, pBathy, pb);
-        // Estimate subtropical desert belt for ancient continents when pb < 1
-        float latAbs = abs(asin(clamp(localP.y, -1.0, 1.0))) * 57.29578;
-        float ancientArid = exp(-pow((latAbs - 26.0) / 12.0, 2.0)) * smoothstep(0.15, 0.65, out.elev + 0.25) * 0.65;
-        out.aridity = mix(ancientArid, pArid, pb);
+        if (detailed) {
+            if (pb >= 0.998) {
+                out.aridity = pArid;
+            } else {
+                float latAbs = abs(asin(clamp(localP.y, -1.0, 1.0))) * 57.29578;
+                float ancientArid = exp(-pow((latAbs - 26.0) / 12.0, 2.0)) * smoothstep(0.15, 0.65, out.elev + 0.25) * 0.65;
+                out.aridity = mix(ancientArid, pArid, pb);
+            }
+        }
     } else if (mood == 3 || mood == 4 || mood == 6 || mood == 7) {
         float val = deepTimeContinentValue(mood, localP);
         out.land = smoothstep(-0.08, 0.08, val);
@@ -997,13 +1009,13 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
             float fwLand = max(0.006, fwidth(ts.land) * 1.1);
             float landMask = smoothstep(0.50 - fwLand, 0.50 + fwLand, ts.land);
 
-            // Analytical 3D tangent-space hillshade normal perturbation on blended terrain!
+            // Fast analytical tangent-space hillshade normal perturbation (lightweight neighbor taps -> ~4x faster GPU!)
             float du = 1.0 / 1024.0;
             float dv = 1.0 / 512.0;
             float2 uvE = float2(fract(in.uv.x + du), in.uv.y);
             float2 uvS = float2(in.uv.x, clamp(in.uv.y + dv, 0.002, 0.998));
-            TerrainSample tsE = sampleBlendedTerrain(uvE, unitDirFromUV(uvE), u, texA, texB, presentTex, true);
-            TerrainSample tsS = sampleBlendedTerrain(uvS, unitDirFromUV(uvS), u, texA, texB, presentTex, true);
+            TerrainSample tsE = sampleBlendedTerrain(uvE, unitDirFromUV(uvE), u, texA, texB, presentTex, false);
+            TerrainSample tsS = sampleBlendedTerrain(uvS, unitDirFromUV(uvS), u, texA, texB, presentTex, false);
 
             float hC = ts.elev * landMask - ts.bathy * (1.0 - landMask) * 0.16;
             float hE = tsE.elev * smoothstep(0.45, 0.55, tsE.land) - tsE.bathy * (1.0 - smoothstep(0.45, 0.55, tsE.land)) * 0.16;

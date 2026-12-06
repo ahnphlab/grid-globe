@@ -74,10 +74,9 @@ final class GridGlobeDataset {
     let driftH: Int
     let maxT: Int
     private let rawFrames: [[String]]
+    private let cacheLock = NSLock()
     private var frameCache: [Int: [UInt8]] = [:]
-    private var cacheOrder: [Int] = []
     private var rgbaCache: [Int: [UInt8]] = [:]
-    private var rgbaOrder: [Int] = []
 
     let presentTerrainW: Int = 1024
     let presentTerrainH: Int = 512
@@ -167,6 +166,21 @@ final class GridGlobeDataset {
         } else {
             self.presentTerrainRGBA = [UInt8](repeating: 128, count: expectedBytes)
         }
+
+        // Pre-warm all 321 PALEOMAP terrain RGBA frames on a background utility queue (~41 MB total)
+        // so Continental Drift playback (320 Ma -> 0 Ma) NEVER stalls the main UI/render thread!
+        prewarmDriftFramesAsync()
+    }
+
+    private func prewarmDriftFramesAsync() {
+        let total = maxT
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            _ = self.driftTerrainRGBA(frame: 0)
+            for idx in stride(from: total, through: 1, by: -1) {
+                _ = self.driftTerrainRGBA(frame: idx)
+            }
+        }
     }
 
     private static func unpackSinglePlane(_ b64: String, count: Int) -> [UInt8] {
@@ -185,7 +199,13 @@ final class GridGlobeDataset {
     /// Returns R8 grid values: 0 = sea, 127 = continental crust, 254 = present-day land.
     func driftMask(frame index: Int) -> [UInt8] {
         let i = max(0, min(maxT, index))
-        if let cached = frameCache[i] { return cached }
+        cacheLock.lock()
+        if let cached = frameCache[i] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
         let count = driftW * driftH
         var out = [UInt8](repeating: 0, count: count)
         if let crustData = Data(base64Encoded: rawFrames[i][0]),
@@ -206,12 +226,9 @@ final class GridGlobeDataset {
                 }
             }
         }
-        if cacheOrder.count >= 48 {
-            let old = cacheOrder.removeFirst()
-            frameCache.removeValue(forKey: old)
-        }
-        cacheOrder.append(i)
+        cacheLock.lock()
         frameCache[i] = out
+        cacheLock.unlock()
         return out
     }
 
@@ -219,15 +236,18 @@ final class GridGlobeDataset {
     /// R = raw exact stepped mask (0/127/254), G = smooth curved land field, B = smooth continental shelf, A = signed distance height/bathymetry (128 = sea level)
     func driftTerrainRGBA(frame index: Int) -> [UInt8] {
         let i = max(0, min(maxT, index))
-        if let cached = rgbaCache[i] { return cached }
+        cacheLock.lock()
+        if let cached = rgbaCache[i] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
         let raw = driftMask(frame: i)
         let out = Self.buildTerrainRGBA(rawMask: raw, W: driftW, H: driftH)
-        if rgbaOrder.count >= 48 {
-            let old = rgbaOrder.removeFirst()
-            rgbaCache.removeValue(forKey: old)
-        }
-        rgbaOrder.append(i)
+        cacheLock.lock()
         rgbaCache[i] = out
+        cacheLock.unlock()
         return out
     }
 
