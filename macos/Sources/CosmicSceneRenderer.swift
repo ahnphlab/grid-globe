@@ -93,9 +93,10 @@ final class CosmicSceneLayer {
     static let earthProxyHandoffScale: Double = 2.45
 
     static func tier2Scale(forScale s: Double) -> Float {
-        // Slightly faster expansion below s=2.0 sweeps Sun & Jupiter cleanly off-screen before Earth-Moon (s=1.0)!
-        let base: Double = (s < 2.0) ? 6.0 : 4.6
-        return Float(pow(base, 2.0 - s)) * 0.215
+        // C-infinity smooth exponential rate transition across s = 2.0 (zero velocity kink!)
+        let u = Double(smoothstepF(1.55, 2.45, Float(s)))
+        let logBase = (1.0 - u) * log(5.8) + u * log(4.6)
+        return Float(exp(logBase * (2.0 - s))) * 0.215
     }
 
     static func tier2EarthFocusT(forScale s: Double) -> Float {
@@ -739,7 +740,7 @@ final class CosmicSceneLayer {
                           accentHex: UInt32,
                           alpha: Double,
                           prominent: Bool = false) {
-            guard alpha > 0.18, viewSize.width > 100, viewSize.height > 100 else { return }
+            guard alpha > 0.02, viewSize.width > 100, viewSize.height > 100 else { return }
             let clip = viewProj * tierModel * SIMD4<Float>(localPos, 1.0)
             guard clip.w > 0.25 else { return }
             let ndc = clip.xyz / clip.w
@@ -995,8 +996,9 @@ final class CosmicSceneLayer {
                     }
                 }
 
-                // Selective crisp labels: Earth tracks smoothly through the entire focus swing (1.30..2.65); outer giants fade cleanly
-                if p.isEarth && s >= 1.30 && s <= 2.65 {
+                // Selective crisp labels with silky smoothstep fade envelopes (zero pop-in/pop-out!)
+                let lbl2EarthA = Double(a2 * envelope(s, inStart: 1.28, peakStart: 1.44, peakEnd: 2.38, outEnd: 2.66))
+                if p.isEarth && lbl2EarthA > 0.04 {
                     let effLocalR = max(p.bodyRadius, earthState.worldRadius / max(0.0005, sc2))
                     let earthTitle = genesisLinked
                         ? pick(lang, "원시 지구 (1.0 AU)", "Proto-Earth (1.0 AU)", "原始地球 (1.0 AU)")
@@ -1006,22 +1008,25 @@ final class CosmicSceneLayer {
                         : "1.00 AU"
                     projectLabel(pLocal + SIMD3(0, effLocalR + 0.16, 0), tierModel: tierM, id: "t2_\(p.id)",
                                  title: earthTitle, subtitle: earthSub,
-                                 accentHex: 0x81D8D0, alpha: Double(a2), prominent: true)
-                } else if !p.isEarth && s >= 1.50 && s <= 2.65 && (idx == 4 || idx == 5 || idx == 7) {
-                    projectLabel(pLocal + SIMD3(0, p.bodyRadius + 0.16, 0), tierModel: tierM, id: "t2_\(p.id)",
-                                 title: p.name(lang), subtitle: String(format: "%.1f AU", p.au),
-                                 accentHex: 0xF6D32D, alpha: Double(a2), prominent: false)
+                                 accentHex: 0x81D8D0, alpha: lbl2EarthA, prominent: true)
+                } else if !p.isEarth && (idx == 4 || idx == 5 || idx == 7) {
+                    let lbl2PlanA = Double(a2 * envelope(s, inStart: 1.48, peakStart: 1.66, peakEnd: 2.38, outEnd: 2.66))
+                    if lbl2PlanA > 0.04 {
+                        projectLabel(pLocal + SIMD3(0, p.bodyRadius + 0.16, 0), tierModel: tierM, id: "t2_\(p.id)",
+                                     title: p.name(lang), subtitle: String(format: "%.1f AU", p.au),
+                                     accentHex: 0xF6D32D, alpha: lbl2PlanA, prominent: false)
+                    }
                 }
             }
 
-            if s >= 1.38 && s <= 2.65 {
-                let sunFade = smoothstepF(1.38, 1.62, Float(s))
+            let lbl2SunA = Double(a2 * envelope(s, inStart: 1.38, peakStart: 1.60, peakEnd: 2.38, outEnd: 2.66))
+            if lbl2SunA > 0.04 {
                 let sunTitle = protoBlend > 0.45
                     ? pick(lang, "원시 태양 & HL Tauri형 원반", "Protostar & Protoplanetary Disk", "原始太陽・原始惑星系円盤")
                     : pick(lang, "태양 (Sun)", "The Sun", "太陽 (Sun)")
                 projectLabel(SIMD3(0, 0.72, 0), tierModel: tierM, id: "t2_sun",
                              title: sunTitle, subtitle: protoBlend > 0.45 ? "-4.567 Ga (CAI)" : "99.86% M☉",
-                             accentHex: 0xFBBF24, alpha: Double(a2 * sunFade), prominent: true)
+                             accentHex: 0xFBBF24, alpha: lbl2SunA, prominent: true)
             }
         }
 
@@ -1056,16 +1061,17 @@ final class CosmicSceneLayer {
             enc.setVertexBytes(&uPts, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
             enc.drawPrimitives(type: .point, vertexStart: 0, vertexCount: nearbyStarsCount)
 
-            if s >= 2.65 && s <= 3.62 {
+            let lbl3A = Double(a3 * envelope(s, inStart: 2.58, peakStart: 2.84, peakEnd: 3.36, outEnd: 3.66))
+            if lbl3A > 0.04 {
                 projectLabel(.zero, tierModel: tierM, id: "t3_sol",
                              title: pick(lang, "태양계 (Sol)", "Solar System", "太陽系"),
-                             subtitle: "0 ly", accentHex: 0xF6D32D, alpha: Double(a3), prominent: true)
+                             subtitle: "0 ly", accentHex: 0xF6D32D, alpha: lbl3A, prominent: true)
                 for st in CosmicScaleCatalog.nearbyStars where st.showLabel {
                     let distStr = st.distLy < 100 ? String(format: "%.1f ly", st.distLy) : "\(Int(st.distLy.rounded())) ly"
                     projectLabel(st.position3D, tierModel: tierM, id: "t3_\(st.id)",
                                  title: st.name(lang), subtitle: "\(distStr) · \(st.spectral)",
                                  accentHex: st.id == "orion_m42" ? 0xF472B6 : 0x38BDF8,
-                                 alpha: Double(a3), prominent: st.id == "orion_m42" || st.id == "proxima")
+                                 alpha: lbl3A, prominent: st.id == "orion_m42" || st.id == "proxima")
                 }
             }
         }
@@ -1118,16 +1124,17 @@ final class CosmicSceneLayer {
             enc.setVertexBytes(&uRet, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
             enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: milkyWayReticleCount)
 
-            if s >= 3.65 && s <= 4.65 {
+            let lbl4A = Double(a4 * envelope(s, inStart: 3.55, peakStart: 3.82, peakEnd: 4.35, outEnd: 4.68))
+            if lbl4A > 0.04 {
                 projectLabel(.zero, tierModel: tierM, id: "t4_sgra",
                              title: pick(lang, "궁수자리 A* (Sgr A*)", "Sagittarius A* Core", "いて座A* (中心BH)"),
-                             subtitle: "4.30×10⁶ M☉", accentHex: 0xFBBF24, alpha: Double(a4), prominent: true)
+                             subtitle: "4.30×10⁶ M☉", accentHex: 0xFBBF24, alpha: lbl4A, prominent: true)
                 projectLabel(sunGalacticPos, tierModel: tierM, id: "t4_sun",
                              title: pick(lang, "태양계 (오리온 팔)", "Solar System (Orion Spur)", "太陽系（オリオン腕）"),
-                             subtitle: "26,670 ly", accentHex: 0x81D8D0, alpha: Double(a4), prominent: true)
+                             subtitle: "26,670 ly", accentHex: 0x81D8D0, alpha: lbl4A, prominent: true)
                 projectLabel(SIMD3(-0.68, 0.02, -0.22), tierModel: tierM, id: "t4_perseus",
                              title: pick(lang, "페르세우스 나선팔", "Perseus Spiral Arm", "ペルセウス腕"),
-                             subtitle: "105,700 ly Ø", accentHex: 0x60A5FA, alpha: Double(a4) * 0.85)
+                             subtitle: "105,700 ly Ø", accentHex: 0x60A5FA, alpha: lbl4A * 0.85)
             }
         }
 
@@ -1162,27 +1169,28 @@ final class CosmicSceneLayer {
             enc.setVertexBytes(&uGal, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
             enc.drawPrimitives(type: .point, vertexStart: 0, vertexCount: laniakeaPointsCount)
 
-            if s >= 4.65 && s <= 5.65 {
+            let lbl5A = Double(a5 * envelope(s, inStart: 4.55, peakStart: 4.82, peakEnd: 5.36, outEnd: 5.68))
+            if lbl5A > 0.04 {
                 for g in CosmicScaleCatalog.localGroupAndLaniakea where g.showLabel {
                     let sub = g.distMly < 0.01 ? "0 Mly" : String(format: "%.1f Mly", g.distMly)
                     projectLabel(g.position3D, tierModel: tierM, id: "t5_\(g.id)",
                                  title: g.name(lang), subtitle: sub,
                                  accentHex: g.id == "mw" ? 0x81D8D0 : (g.isCluster ? 0xF472B6 : 0xFBBF24),
-                                 alpha: Double(a5), prominent: g.id == "mw" || g.id == "m31" || g.id == "great_attractor")
+                                 alpha: lbl5A, prominent: g.id == "mw" || g.id == "m31" || g.id == "great_attractor")
                 }
             }
         }
 
         // ====================================================================
         // TIER 6: Cosmic Web — Large-Scale Dark-Matter Filaments & Voids
-        // Active s: 5.38 .. 7.85 (stays nested gently inside the Tier 7 CMB shell!)
+        // Active s: 5.38 .. 7.85 (C-infinity smooth contraction into the r=1.0 CMB shell!)
         // ====================================================================
         let a6 = envelope(s, inStart: 5.38, peakStart: 5.85, peakEnd: 7.05, outEnd: 7.90)
         if a6 > 0.004 {
-            // Smoothly contracts to sit cleanly inside the r=1.0 CMB Observable Horizon at s=7.35!
-            let sc6: Float = s <= 6.5
-                ? Float(pow(3.4, 6.0 - s)) * 1.48
-                : max(0.58, Float(pow(2.2, 6.0 - s)) * 1.48)
+            // Single C-infinity smooth exponential curve (eliminates the old 20% snap at s=6.5!)
+            let t6 = Double(smoothstepF(5.80, 7.35, Float(s)))
+            let logRate6 = (1.0 - t6) * log(3.4) + t6 * log(1.75)
+            let sc6 = Float(exp(logRate6 * (6.0 - s))) * 1.48
             let tierM = orbitRot * rotY(animTime * 0.014) * scaleMatrix(sc6)
 
             // 3D Dark-matter Voronoi filaments
@@ -1207,32 +1215,32 @@ final class CosmicSceneLayer {
             enc.setVertexBytes(&uWebP, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
             enc.drawPrimitives(type: .point, vertexStart: 0, vertexCount: cosmicWebNodesCount)
 
-            if s >= 5.65 && s <= 6.85 {
+            let lbl6A = Double(a6 * envelope(s, inStart: 5.55, peakStart: 5.82, peakEnd: 6.55, outEnd: 6.90))
+            if lbl6A > 0.04 {
                 projectLabel(.zero, tierModel: tierM, id: "t6_home",
                              title: pick(lang, "라니아케아 초은하단", "Laniakea Supercluster", "ラニアケア超銀河団"),
-                             subtitle: "520 Mly", accentHex: 0x81D8D0, alpha: Double(a6), prominent: true)
+                             subtitle: "520 Mly", accentHex: 0x81D8D0, alpha: lbl6A, prominent: true)
                 projectLabel(SIMD3(0.42, 0.30, 0.25), tierModel: tierM, id: "t6_fil",
                              title: pick(lang, "암흑물질 필라멘트", "Dark-Matter Filaments", "暗黒物質フィラメント"),
-                             subtitle: "SDSS · DESI", accentHex: 0xF472B6, alpha: Double(a6))
+                             subtitle: "SDSS · DESI", accentHex: 0xF472B6, alpha: lbl6A)
                 projectLabel(SIMD3(-0.48, -0.18, 0.16), tierModel: tierM, id: "t6_void",
                              title: pick(lang, "거대 공동 (Cosmic Void)", "Cosmic Void", "超空洞 (ボイド)"),
-                             subtitle: "~80% Volume", accentHex: 0x818CF8, alpha: Double(a6) * 0.85)
+                             subtitle: "~80% Volume", accentHex: 0x818CF8, alpha: lbl6A * 0.85)
                 projectLabel(SIMD3(0.24, 0.0, 0.0), tierModel: tierM, id: "t6_bao",
-                             title: "BAO", subtitle: "~490 Mly", accentHex: 0x81D8D0, alpha: Double(a6) * 0.9)
+                             title: "BAO", subtitle: "~490 Mly", accentHex: 0x81D8D0, alpha: lbl6A * 0.9)
             }
         }
 
         // ====================================================================
         // TIER 7: Observable Universe Edge (93 Gly Planck 2018 CMB) & Big Bang Origin
-        // Active s: 6.50 .. 8.00 (anchor 7.35)
+        // Active s: 6.50 .. 8.00 (anchor 7.35, C1-smooth radius curve with zero velocity kink!)
         // ====================================================================
         let a7 = smoothstepF(6.50, 7.12, Float(s))
         if a7 > 0.004 {
             let bigBangBlend = smoothstepF(7.48, 7.96, Float(s))
-            // Gently expands in from outer view, settles majestically at r=1.34 around s=7.35, contracts slightly as s->8.0 Big Bang
-            let baseRad: Float = s < 7.35
-                ? Float(pow(2.4, 7.35 - s)) * 1.34
-                : Float(1.34 - (s - 7.35) * 0.42)
+            let u7 = Double(smoothstepF(6.85, 7.85, Float(s)))
+            let k7 = (1.0 - u7) * log(2.35) + u7 * 0.36
+            let baseRad = Float(exp(k7 * (7.35 - s))) * 1.34
             let tierM = orbitRot * rotY(animTime * 0.024) * scaleMatrix(baseRad)
 
             // 1. Equatorial & Meridian Observable Horizon Rings (93 Gly)
@@ -1284,14 +1292,16 @@ final class CosmicSceneLayer {
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
             }
 
-            if s >= 6.90 {
+            let lbl7A = Double(a7 * smoothstepF(6.82, 7.15, Float(s)))
+            if lbl7A > 0.04 {
                 projectLabel(SIMD3(0.76, 0.62, 0.15), tierModel: tierM, id: "t7_cmb",
                              title: pick(lang, "우주배경복사 (Planck CMB)", "Planck CMB Horizon", "宇宙マイクロ波背景放射 (CMB)"),
-                             subtitle: "93 Gly · 2.7255 K · z ≈ 1,089", accentHex: 0x38BDF8, alpha: Double(a7), prominent: true)
-                if bigBangBlend > 0.25 {
+                             subtitle: "93 Gly · 2.7255 K · z ≈ 1,089", accentHex: 0x38BDF8, alpha: lbl7A, prominent: true)
+                let bbLblA = Double(smoothstepF(7.52, 7.82, Float(s)))
+                if bbLblA > 0.04 {
                     projectLabel(.zero, tierModel: matrix_identity_float4x4, id: "t7_bb",
                                  title: pick(lang, "빅뱅 & 우주 급팽창", "Big Bang & Inflation", "ビッグバン＆インフレーション"),
-                                 subtitle: "-13.80 Ga · t ≈ 10⁻³⁶ s", accentHex: 0xFBBF24, alpha: Double(bigBangBlend), prominent: true)
+                                 subtitle: "-13.80 Ga · t ≈ 10⁻³⁶ s", accentHex: 0xFBBF24, alpha: bbLblA, prominent: true)
                 }
             }
         }

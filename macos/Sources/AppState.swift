@@ -7,9 +7,19 @@ enum GlobeResolution: String, CaseIterable, Identifiable {
     var label: String { self == .deg28 ? "2.8°" : "5.6°" }
 }
 
+/// Isolated lightweight label model observed ONLY by the leaf 3D-label overlay view
+/// so floating astronomical / city / lineage labels track 3D objects at full 60/120 Hz with ZERO whole-window SwiftUI diffs!
+@MainActor
+final class OverlayLabelsModel: ObservableObject {
+    @Published var cosmicLabels: [CosmicScreenLabel] = []
+    @Published var futureCityLabels: [FutureCityScreenLabel] = []
+    @Published var lineageLabels: [LineageScreenLabel] = []
+}
+
 @MainActor
 final class AppState: ObservableObject {
     let dataset: GridGlobeDataset
+    let overlayLabels = OverlayLabelsModel()
 
     @Published var lang: AppLang {
         didSet { UserDefaults.standard.set(lang.rawValue, forKey: "gridGlobe.lang") }
@@ -84,9 +94,9 @@ final class AppState: ObservableObject {
                 hoveredCapital = nil
             }
             if cosmicScale > 0.35 && oldValue <= 0.35 && rightPanelTab != .astronomy {
-                withAnimation(.easeInOut(duration: 0.35)) { rightPanelTab = .astronomy }
-            } else if cosmicScale <= 0.12 && oldValue > 0.12 && rightPanelTab != .timeline {
-                withAnimation(.easeInOut(duration: 0.35)) { rightPanelTab = .timeline }
+                withAnimation(.easeInOut(duration: 0.25)) { rightPanelTab = .astronomy }
+            } else if cosmicScale <= 0.08 && oldValue > 0.08 && rightPanelTab == .astronomy && cosmicJourney == .none {
+                withAnimation(.easeInOut(duration: 0.25)) { rightPanelTab = .timeline }
             }
             if cosmicGenesisLinked && cosmicScale > 0.001 && !(renderer?.isSyncingToState ?? false) {
                 let targetGa = (cosmicJourney == .descentToEarth)
@@ -119,7 +129,10 @@ final class AppState: ObservableObject {
     @Published var cosmicJourney: CosmicJourneyDirection = .none {
         didSet { renderer?.markDirty() }
     }
-    @Published var cosmicLabels: [CosmicScreenLabel] = []
+    var cosmicLabels: [CosmicScreenLabel] {
+        get { overlayLabels.cosmicLabels }
+        set { overlayLabels.cosmicLabels = newValue }
+    }
     @Published var showCosmicLabels: Bool = true {
         didSet { renderer?.markDirty() }
     }
@@ -129,7 +142,10 @@ final class AppState: ObservableObject {
         didSet { renderer?.markDirty() }
     }
     @Published var selectedFutureCityId: String? = "seoul"
-    @Published var futureCityLabels: [FutureCityScreenLabel] = []
+    var futureCityLabels: [FutureCityScreenLabel] {
+        get { overlayLabels.futureCityLabels }
+        set { overlayLabels.futureCityLabels = newValue }
+    }
 
     // Human Lineage Phylogeography (300 kya -> Present) & Ahn (♂) / Lee (♀) Personal Family Lineages
     @Published var lineageViewMode: LineageViewMode = .combined {
@@ -165,7 +181,10 @@ final class AppState: ObservableObject {
         didSet { renderer?.rebuildLineageGeometry(); renderer?.markDirty() }
     }
     @Published var selectedLineageChapterId: String = "ch5_eastasia"
-    @Published var lineageLabels: [LineageScreenLabel] = []
+    var lineageLabels: [LineageScreenLabel] {
+        get { overlayLabels.lineageLabels }
+        set { overlayLabels.lineageLabels = newValue }
+    }
 
     var isLineageActive: Bool {
         mode == .drift && rightPanelTab == .lineage && cosmicScale < 0.25 && abs(cosmicTimeGa) < 0.01

@@ -187,125 +187,8 @@ struct ContentView: View {
                 MetalGlobeView(state: state)
                     .ignoresSafeArea()
 
-                // 3D-Projected Retina Astronomical Landmark Labels (Active during Cosmic Zoom s > 0.35)
-                if state.mode == .drift && state.showCosmicLabels && !state.cosmicLabels.isEmpty {
-                    ZStack {
-                        ForEach(state.cosmicLabels) { lbl in
-                            let c = Color(hex: lbl.accentHex)
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(c)
-                                    .frame(width: lbl.prominent ? 6 : 4.5, height: lbl.prominent ? 6 : 4.5)
-                                    .shadow(color: c.opacity(0.9), radius: 3)
-                                VStack(alignment: .leading, spacing: 0.5) {
-                                    Text(lbl.title)
-                                        .font(.system(size: lbl.prominent ? 10.5 : 9.5, weight: lbl.prominent ? .bold : .semibold))
-                                        .foregroundStyle(Color.white.opacity(0.95))
-                                    Text(lbl.subtitle)
-                                        .font(.system(size: 8.5, weight: .medium).monospacedDigit())
-                                        .foregroundStyle(c.opacity(0.92))
-                                }
-                            }
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 3.5)
-                            .background(Color(hex: 0x070B16).opacity(0.72), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(c.opacity(lbl.prominent ? 0.55 : 0.28), lineWidth: 0.8)
-                            )
-                            .opacity(lbl.alpha)
-                            .position(x: lbl.position.x + 24, y: lbl.position.y - 16)
-                        }
-                    }
-                    .allowsHitTesting(false)
-                }
-
-                // 3D-Projected Clickable Future Climate City Beacons (Active in Future Climate Tab / Scenarios)
-                if state.mode == .drift && !state.futureCityLabels.isEmpty {
-                    ZStack {
-                        ForEach(state.futureCityLabels) { lbl in
-                            let c = Color(hex: lbl.accentHex)
-                            Button {
-                                if let city = FutureClimateCatalog.cities.first(where: { $0.id == lbl.cityId }) {
-                                    state.focusFutureCity(city)
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Circle()
-                                        .fill(c)
-                                        .frame(width: lbl.selected ? 7 : 5.5, height: lbl.selected ? 7 : 5.5)
-                                        .shadow(color: c.opacity(0.9), radius: 3)
-                                    VStack(alignment: .leading, spacing: 0.5) {
-                                        Text(lbl.title)
-                                            .font(.system(size: lbl.selected ? 10.5 : 9.2, weight: .bold))
-                                            .foregroundStyle(Color.white.opacity(0.96))
-                                        if lbl.selected || state.futureScenario != .present {
-                                            Text(lbl.statusLabel)
-                                                .font(.system(size: 8.2, weight: .semibold))
-                                                .foregroundStyle(c)
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, lbl.selected ? 7 : 5.5)
-                                .padding(.vertical, lbl.selected ? 3.5 : 2.5)
-                                .background(Color(hex: 0x070B16).opacity(lbl.selected ? 0.88 : 0.72),
-                                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .strokeBorder(c.opacity(lbl.selected ? 0.90 : 0.42), lineWidth: lbl.selected ? 1.2 : 0.8)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .position(x: lbl.position.x + 22, y: lbl.position.y - 14)
-                        }
-                    }
-                }
-
-                // 3D-Projected Clickable Human Lineage & Ahn/Lee Family Haplogroup Badges
-                if state.isLineageActive && !state.lineageLabels.isEmpty {
-                    ZStack {
-                        ForEach(state.lineageLabels) { lbl in
-                            let c = Color(hex: lbl.accentHex)
-                            Button {
-                                if let node = HumanLineageCatalog.node(id: lbl.nodeId) {
-                                    state.focusLineageNode(node, jumpTime: false)
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    if lbl.isStar {
-                                        Image(systemName: "star.fill")
-                                            .font(.system(size: 8.5, weight: .bold))
-                                            .foregroundStyle(Color(hex: 0xFBBF24))
-                                    } else {
-                                        Circle()
-                                            .fill(c)
-                                            .frame(width: lbl.selected ? 7 : 5.5, height: lbl.selected ? 7 : 5.5)
-                                            .shadow(color: c.opacity(0.9), radius: 3)
-                                    }
-                                    VStack(alignment: .leading, spacing: 0.5) {
-                                        Text(lbl.badgeText)
-                                            .font(.system(size: (lbl.selected || lbl.isStar) ? 10.2 : 9.0, weight: .bold))
-                                            .foregroundStyle(lbl.isStar ? Color(hex: 0xFDE68A) : Color.white.opacity(0.96))
-                                        Text(lbl.subtitle)
-                                            .font(.system(size: 7.8, weight: .semibold).monospacedDigit())
-                                            .foregroundStyle(c.opacity(0.95))
-                                    }
-                                }
-                                .padding(.horizontal, (lbl.selected || lbl.isStar) ? 7.5 : 5.5)
-                                .padding(.vertical, (lbl.selected || lbl.isStar) ? 3.5 : 2.5)
-                                .background(Color(hex: 0x070B16).opacity((lbl.selected || lbl.isStar) ? 0.88 : 0.74),
-                                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .strokeBorder(c.opacity((lbl.selected || lbl.isStar) ? 0.92 : 0.45),
-                                                      lineWidth: (lbl.selected || lbl.isStar) ? 1.25 : 0.8)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .position(x: lbl.position.x + 26, y: lbl.position.y - 16)
-                        }
-                    }
-                }
+                // Isolated 60/120 Hz Leaf Overlay for 3D-Projected Labels (zero whole-window SwiftUI diffing!)
+                GlobeOverlayLabelsView(labels: state.overlayLabels, state: state)
 
                 // All Floating Glass Panels & HUD (gracefully shift to high-contrast dark observatory glass in deep space!)
                 ZStack {
@@ -943,5 +826,134 @@ struct ContentView: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
         .shadow(color: Color.black.opacity(0.22), radius: 18, y: 6)
         .position(x: x + cardW * 0.5, y: y + cardH * 0.5)
+    }
+}
+
+/// Dedicated leaf view observing ONLY `OverlayLabelsModel` so 3D-projected astronomical,
+/// future-city, and human-lineage badges track smoothly at full native display Hz without triggering
+/// layout diffs on the heavy glass panels or timeline spines!
+private struct GlobeOverlayLabelsView: View {
+    @ObservedObject var labels: OverlayLabelsModel
+    let state: AppState
+
+    var body: some View {
+        ZStack {
+            if !labels.cosmicLabels.isEmpty {
+                ZStack {
+                    ForEach(labels.cosmicLabels) { lbl in
+                        let c = Color(hex: lbl.accentHex)
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(c)
+                                .frame(width: lbl.prominent ? 6 : 4.5, height: lbl.prominent ? 6 : 4.5)
+                                .shadow(color: c.opacity(0.9), radius: 3)
+                            VStack(alignment: .leading, spacing: 0.5) {
+                                Text(lbl.title)
+                                    .font(.system(size: lbl.prominent ? 10.5 : 9.5, weight: lbl.prominent ? .bold : .semibold))
+                                    .foregroundStyle(Color.white.opacity(0.95))
+                                Text(lbl.subtitle)
+                                    .font(.system(size: 8.5, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(c.opacity(0.92))
+                            }
+                        }
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 3.5)
+                        .background(Color(hex: 0x070B16).opacity(0.72), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(c.opacity(lbl.prominent ? 0.55 : 0.28), lineWidth: 0.8)
+                        )
+                        .opacity(lbl.alpha)
+                        .position(x: lbl.position.x + 24, y: lbl.position.y - 16)
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+
+            if !labels.futureCityLabels.isEmpty {
+                ZStack {
+                    ForEach(labels.futureCityLabels) { lbl in
+                        let c = Color(hex: lbl.accentHex)
+                        Button {
+                            if let city = FutureClimateCatalog.cities.first(where: { $0.id == lbl.cityId }) {
+                                state.focusFutureCity(city)
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(c)
+                                    .frame(width: lbl.selected ? 7 : 5.5, height: lbl.selected ? 7 : 5.5)
+                                    .shadow(color: c.opacity(0.9), radius: 3)
+                                VStack(alignment: .leading, spacing: 0.5) {
+                                    Text(lbl.title)
+                                        .font(.system(size: lbl.selected ? 10.5 : 9.2, weight: .bold))
+                                        .foregroundStyle(Color.white.opacity(0.96))
+                                    if lbl.selected || state.futureScenario != .present {
+                                        Text(lbl.statusLabel)
+                                            .font(.system(size: 8.2, weight: .semibold))
+                                            .foregroundStyle(c)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, lbl.selected ? 7 : 5.5)
+                            .padding(.vertical, lbl.selected ? 3.5 : 2.5)
+                            .background(Color(hex: 0x070B16).opacity(lbl.selected ? 0.88 : 0.72),
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(c.opacity(lbl.selected ? 0.90 : 0.42), lineWidth: lbl.selected ? 1.2 : 0.8)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .position(x: lbl.position.x + 22, y: lbl.position.y - 14)
+                    }
+                }
+            }
+
+            if !labels.lineageLabels.isEmpty {
+                ZStack {
+                    ForEach(labels.lineageLabels) { lbl in
+                        let c = Color(hex: lbl.accentHex)
+                        Button {
+                            if let node = HumanLineageCatalog.node(id: lbl.nodeId) {
+                                state.focusLineageNode(node, jumpTime: false)
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if lbl.isStar {
+                                    Image(systemName: "star.fill")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(Color(hex: 0xFBBF24))
+                                } else {
+                                    Circle()
+                                        .fill(c)
+                                        .frame(width: lbl.selected ? 7 : 5.5, height: lbl.selected ? 7 : 5.5)
+                                        .shadow(color: c.opacity(0.9), radius: 3)
+                                }
+                                VStack(alignment: .leading, spacing: 0.5) {
+                                    Text(lbl.badgeText)
+                                        .font(.system(size: (lbl.selected || lbl.isStar) ? 10.2 : 9.0, weight: .bold))
+                                        .foregroundStyle(lbl.isStar ? Color(hex: 0xFDE68A) : Color.white.opacity(0.96))
+                                    Text(lbl.subtitle)
+                                        .font(.system(size: 7.8, weight: .semibold).monospacedDigit())
+                                        .foregroundStyle(c.opacity(0.95))
+                                }
+                            }
+                            .padding(.horizontal, (lbl.selected || lbl.isStar) ? 7.5 : 5.5)
+                            .padding(.vertical, (lbl.selected || lbl.isStar) ? 3.5 : 2.5)
+                            .background(Color(hex: 0x070B16).opacity((lbl.selected || lbl.isStar) ? 0.88 : 0.74),
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(c.opacity((lbl.selected || lbl.isStar) ? 0.92 : 0.45),
+                                                  lineWidth: (lbl.selected || lbl.isStar) ? 1.25 : 0.8)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .position(x: lbl.position.x + 26, y: lbl.position.y - 16)
+                    }
+                }
+            }
+        }
     }
 }

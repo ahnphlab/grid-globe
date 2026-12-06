@@ -155,6 +155,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var jumpBlendProgress: Float = 1.0
 
     private var lastFrameTime: CFTimeInterval = CACurrentMediaTime()
+    private var smoothedDt: Double = 1.0 / 60.0
     private var cloudTime: Double = 12.0
     private var animTime: Double = 0.0
     private var dirty: Bool = true
@@ -217,7 +218,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     /// Publishes high-FPS GPU playback state back to SwiftUI HUD/panels at a smooth throttled ~15 Hz cadence
     /// (preventing 120 Hz whole-window SwiftUI diffing & material blur stalls!).
     private func pushLiveToState(force: Bool, now: CFTimeInterval) {
-        if !force && (now - lastUISyncTime) < 0.066 { return }
+        if !force && (now - lastUISyncTime) < 0.095 { return }
         let scaleChanged = abs(state.cosmicScale - liveCosmicScale) > 1e-4
         let gaChanged = abs(state.cosmicTimeGa - liveCosmicTimeGa) > 1e-4
         let maChanged = abs(state.timeMa - liveTimeMa) > 1e-3
@@ -751,13 +752,20 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         let now = CACurrentMediaTime()
-        let dt = min(0.05, max(0.0, now - lastFrameTime))
+        let rawDt = min(0.0333, max(0.0005, now - lastFrameTime))
         lastFrameTime = now
+        if rawDt > 0.028 {
+            smoothedDt = rawDt
+        } else {
+            smoothedDt += (rawDt - smoothedDt) * 0.22
+        }
 
         let eff = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
         isDarkAppearance = (eff == .darkAqua)
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Gimbal-smoothed dt during automated playback eliminates micro-judder from compositor variance!
+        let dt = (isDragging || reduceMotion) ? rawDt : smoothedDt
         if !reduceMotion {
             animTime += dt
             if state.cloudPreset != .off { cloudTime += dt * 0.85 }
@@ -853,15 +861,26 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
+        // Smooth C1 ramp helper for zero-jerk velocity transitions across all 18.8 Ga!
+        func sRamp(_ e0: Double, _ e1: Double, _ x: Double) -> Double {
+            let t = max(0.0, min(1.0, (x - e0) / max(1e-6, e1 - e0)))
+            return t * t * (3.0 - 2.0 * t)
+        }
+
         // =====================================================================
-        // UNIFIED 3-PHASE AUTO-PLAY: Big Bang (-13.80 Ga) -> Present Earth (0 Ma)
+        // UNIFIED 5-PHASE AUTO-PLAY: Big Bang (-13.80 Ga) -> Present -> Future -> End (+5.0 Ga)
         // Phase 1: Cosmic Scale Descent (s: 8.0 -> 0.0, Time: -13.80 Ga -> -4.40 Ga)
         // Phase 2: Full-Size Earth Deep-Time Evolution (s = 0.0, -4.40 Ga -> -0.320 Ga)
         // Phase 3: Verified PALEOMAP Continental Drift (s = 0.0, 320 Ma -> 0 Ma)
+        // Phase 4: Near-Future Warming (+66 m) -> Next Ice Age (-130 m) Cycle
+        // Phase 5: Final Supercontinent -> Ocean Evaporation -> +5.0 Ga Red Giant End
         // =====================================================================
         if state.mode == .drift && state.cosmicJourney != .none {
             let s = liveCosmicScale
-            let pace: Double = (s > 7.0) ? 0.30 : ((s < 2.2) ? 0.36 : 0.42)
+            // C1-smooth playback velocity curve across s = 8.0 -> 0.0 (zero step-function speed jerks!)
+            let slowTop = sRamp(6.4, 7.6, s)         // 0.30 near Big Bang / CMB
+            let slowBottom = 1.0 - sRamp(1.2, 2.8, s) // 0.35 through Solar System / Earth-Moon focus swing
+            let pace: Double = 0.42 - 0.12 * slowTop - 0.07 * slowBottom
             if state.cosmicJourney == .descentToEarth {
                 let nextS = s - pace * state.speed * dt
                 if nextS <= 0.0 {
@@ -870,7 +889,9 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                     liveCosmicTimeGa = -4.40
                     state.cosmicJourney = .none
                     if !state.cosmicLabels.isEmpty { state.cosmicLabels = [] }
-                    withAnimation(.easeInOut(duration: 0.35)) { state.rightPanelTab = .timeline }
+                    if state.rightPanelTab == .astronomy {
+                        withAnimation(.easeInOut(duration: 0.28)) { state.rightPanelTab = .timeline }
+                    }
                     state.playing = true
                     forceUISync = true
                 } else {
@@ -881,13 +902,13 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                         liveCosmicTimeGa = CosmicScaleCatalog.descentTimeGa(forScale: nextS)
                     }
                     if prevTier != nextTier { forceUISync = true }
-                    // Ease zoomRatio smoothly from 1.45 -> 1.0 over s = 0.55 -> 0.0 so Phase 1->2 has zero velocity hitch!
-                    let u = max(0.0, min(1.0, nextS / 0.55))
-                    let smoothSpace = u * u * (3.0 - 2.0 * u)
+                    // Ease zoomRatio smoothly from 1.45 -> 1.0 over s = 0.65 -> 0.0 so Phase 1->2 has zero velocity hitch!
+                    let smoothSpace = sRamp(0.0, 0.65, nextS)
                     zoomRatio = 1.0 + 0.45 * smoothSpace
                     if !isDragging && !reduceMotion {
-                        lonDeg += dt * 5.0
-                        latDeg += (26.0 - latDeg) * min(1.0, dt * 1.4)
+                        // Matches Phase 2 spin rate (4.6 deg/s) seamlessly across s = 0.0!
+                        lonDeg += dt * 4.6
+                        latDeg += (24.0 - latDeg) * min(1.0, dt * 1.1)
                     }
                 }
             } else if state.cosmicJourney == .rewindToBigBang {
@@ -905,12 +926,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                         liveCosmicTimeGa = CosmicScaleCatalog.genesisTimeGa(forScale: nextS)
                     }
                     if prevTier != nextTier { forceUISync = true }
-                    let u = max(0.0, min(1.0, nextS / 0.55))
-                    let smoothSpace = u * u * (3.0 - 2.0 * u)
+                    let smoothSpace = sRamp(0.0, 0.65, nextS)
                     zoomRatio = 1.0 + 0.45 * smoothSpace
                     if !isDragging && !reduceMotion {
                         lonDeg -= dt * 4.2
-                        latDeg += (26.0 - latDeg) * min(1.0, dt * 1.4)
+                        latDeg += (24.0 - latDeg) * min(1.0, dt * 1.1)
                     }
                 }
             }
@@ -928,32 +948,24 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 targetZoomRatio = nil
             }
         } else if state.mode == .drift && liveCosmicScale > 0.02 && state.cosmicJourney == .none {
-            let u = max(0.0, min(1.0, liveCosmicScale / 0.55))
-            let targetZR = 1.0 + 0.45 * (u * u * (3.0 - 2.0 * u))
+            let targetZR = 1.0 + 0.45 * sRamp(0.0, 0.65, liveCosmicScale)
             zoomRatio += (targetZR - zoomRatio) * min(1.0, dt * 6.0)
         } else if state.mode == .drift && state.playing && zoomRatio > 1.02 {
             zoomRatio += (1.0 - zoomRatio) * min(1.0, dt * 3.8)
         }
         dist = max(1.35, min(fitDist * 1.45, fitDist * zoomRatio))
 
-        // Phase 2 & Phase 3: Full-size Earth forward playback (-4.40 Ga -> -0.320 Ga -> 0 Ma Present!)
+        // Phase 2..5: Full-size Earth forward playback (-4.40 Ga -> Pangaea -> Present -> Near-Future -> +5.0 Ga End!)
         if state.mode == .drift && state.playing && state.cosmicJourney == .none && liveCosmicScale <= 0.01 {
             if liveCosmicTimeGa < -0.3205 {
                 let ga = liveCosmicTimeGa
-                let rateGaPerSec: Double
-                if ga < -3.82 {
-                    rateGaPerSec = 0.24
-                } else if ga < -2.50 {
-                    rateGaPerSec = 0.55
-                } else if ga < -2.10 {
-                    rateGaPerSec = 0.18
-                } else if ga < -0.84 {
-                    rateGaPerSec = 0.50
-                } else if ga < -0.52 {
-                    rateGaPerSec = 0.18
-                } else {
-                    rateGaPerSec = 0.12
-                }
+                // C1-smooth variable cadence slowing gracefully during Hadean, Snowball 1 & 2, and Pangaea entry
+                var rateGaPerSec = 0.50
+                rateGaPerSec -= 0.26 * (1.0 - sRamp(-4.05, -3.55, ga))                       // Hadean cooling
+                rateGaPerSec -= 0.30 * (sRamp(-2.65, -2.42, ga) * (1.0 - sRamp(-2.18, -1.92, ga))) // 1st Snowball
+                rateGaPerSec -= 0.32 * (sRamp(-0.96, -0.76, ga) * (1.0 - sRamp(-0.56, -0.44, ga))) // 2nd Snowball
+                rateGaPerSec -= 0.36 * sRamp(-0.58, -0.34, ga)                               // Smooth entry into 320 Ma
+                rateGaPerSec = max(0.12, rateGaPerSec)
                 let nextGa = ga + rateGaPerSec * state.speed * dt
                 if nextGa >= -0.320 {
                     liveCosmicTimeGa = -0.320
@@ -987,16 +999,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 // Phase 5: Deep Future Final Supercontinent -> Ocean Evaporation (+1 Ga) -> Red Giant Engulfment & Earth's End (+5.0 Ga)!
                 liveTimeMa = 0.0
                 let ga = liveCosmicTimeGa
-                let rateGaPerSec: Double
-                if ga < 0.55 {
-                    rateGaPerSec = 0.13        // Present continents smoothly converge into Final Supercontinent
-                } else if ga < 1.65 {
-                    rateGaPerSec = 0.26        // +10% solar luminosity boils oceans & ends biosphere (+1.1 Ga)
-                } else if ga < 3.30 {
-                    rateGaPerSec = 0.45        // Scorched crimson desert planet & Milky Way–Andromeda merger
-                } else {
-                    rateGaPerSec = 0.38        // Swelling Red Giant Sun remelts Earth's crust into molten magma (+5.0 Ga End)
-                }
+                // C1-smooth variable rate from Supercontinent (0.13) -> Ocean Evaporation (0.28) -> Scorched (0.44) -> Red Giant End (0.36)
+                let rateGaPerSec = 0.13
+                    + 0.16 * sRamp(0.35, 0.85, ga)
+                    + 0.16 * sRamp(1.40, 2.05, ga)
+                    - 0.08 * sRamp(3.10, 3.70, ga)
                 let nextGa = ga + rateGaPerSec * state.speed * dt
                 if nextGa >= CosmicCatalog.maxGa {
                     liveCosmicTimeGa = CosmicCatalog.maxGa
@@ -1054,19 +1061,24 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             let futureShowcaseSpin = (state.mode == .drift && state.playing && liveCosmicTimeGa > 0.00025 && !reduceMotion)
             let cosmicSlowSpin = (state.mode == .drift && (!liveVerified || inSpace) && !reduceMotion)
             if ((state.autoRotate && state.hoveredCapital == nil && abs(velLon) < 0.02) || cosmicSlowSpin || futureShowcaseSpin) && !reduceMotion && state.cosmicJourney == .none {
-                lonDeg += dt * (inSpace ? 3.2 : (futureShowcaseSpin ? 6.0 : (cosmicSlowSpin ? 4.5 : 7.2)))
+                lonDeg += dt * (inSpace ? 3.2 : (futureShowcaseSpin ? 5.6 : (cosmicSlowSpin ? 4.6 : 7.2)))
             }
         }
 
-        // Compute lightweight signature to skip idle SwiftUI label diffs (0 Hz when static, ~18 Hz when moving!)
+        // Compute lightweight signature for isolated 60/120 Hz leaf overlay labels (0 Hz when static, pixel-locked native Hz when moving!)
+        let cosmicLabelsVisible = (state.mode == .drift && liveCosmicScale > 0.25 && state.showCosmicLabels)
         var h = Hasher()
-        h.combine(Int((lonDeg * 20.0).rounded()))
-        h.combine(Int((latDeg * 20.0).rounded()))
-        h.combine(Int((dist * 100.0).rounded()))
-        h.combine(Int((currentOffsetNDC * 200.0).rounded()))
-        h.combine(Int((liveCosmicScale * 100.0).rounded()))
-        h.combine(Int((liveCosmicTimeGa * 100.0).rounded()))
-        h.combine(Int((liveLineageTimeKya * 4.0).rounded()))
+        h.combine(Int((lonDeg * 60.0).rounded()))
+        h.combine(Int((latDeg * 60.0).rounded()))
+        h.combine(Int((dist * 240.0).rounded()))
+        h.combine(Int((currentOffsetNDC * 400.0).rounded()))
+        h.combine(Int((liveCosmicScale * 400.0).rounded()))
+        h.combine(Int((liveCosmicTimeGa * 200.0).rounded()))
+        h.combine(Int((liveLineageTimeKya * 8.0).rounded()))
+        if cosmicLabelsVisible {
+            // Track moving 3D planets, moons & galactic rotation pixel-tight at full native display Hz!
+            h.combine(Int((animTime * 60.0).rounded()))
+        }
         h.combine(state.mode)
         h.combine(state.rightPanelTab)
         h.combine(state.futureScenario)
@@ -1083,7 +1095,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         h.combine(Int(view.bounds.width))
         h.combine(Int(view.bounds.height))
         let labelSig = h.finalize()
-        let needLabels = (labelSig != lastLabelSignature) && ((now - lastLabelPublishTime) > (1.0 / 18.0))
+        let needLabels = (labelSig != lastLabelSignature)
 
         guard let rpd = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
@@ -1097,14 +1109,14 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                                  viewSizePt: view.bounds.size,
                                  scale: scale,
                                  offsetNDC: currentOffsetNDC,
-                                 collectLabels: needLabels && state.showCosmicLabels)
+                                 collectLabels: needLabels && cosmicLabelsVisible)
         cmd.present(drawable)
         cmd.commit()
 
         if needLabels {
             lastLabelPublishTime = now
             lastLabelSignature = labelSig
-            if state.mode == .drift && liveCosmicScale > 0.35 && state.showCosmicLabels {
+            if cosmicLabelsVisible {
                 state.cosmicLabels = labels
             } else if !state.cosmicLabels.isEmpty {
                 state.cosmicLabels = []

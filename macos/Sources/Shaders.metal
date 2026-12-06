@@ -1640,16 +1640,25 @@ vertex CosmicPointOut cosmicPointVert(CosmicPointVertex v [[stage_in]],
     float4 clip = obj.mvp * float4(v.position, 1.0);
     out.position = clip;
 
-    float depth = max(0.35, clip.w);
+    // Smooth near-camera fade prevents giant overlapping point-sprite fill-rate spikes during fly-throughs!
+    float nearFade = smoothstep(0.45, 1.55, clip.w);
+    float alpha = obj.colorA.w * nearFade;
+    out.alpha = alpha;
+    out.color = v.color * obj.colorA.rgb;
+    out.kind = v.kind;
+
+    if (alpha < 0.004 || clip.w <= 0.1) {
+        out.pointSize = 0.0;
+        return out;
+    }
+
+    float depth = max(0.55, clip.w);
     float pixelRatio = u.cameraPos.w;
     float scaleBoost = max(0.45, obj.extra.z);
-    float sz = (v.size * scaleBoost * pixelRatio * 5.2) / depth;
-    out.pointSize = clamp(sz, 1.15 * pixelRatio, 88.0 * pixelRatio);
-
-    out.color = v.color * obj.colorA.rgb;
-    float nearFade = smoothstep(0.15, 0.9, clip.w);
-    out.alpha = obj.colorA.w * nearFade;
-    out.kind = v.kind;
+    int k = int(round(v.kind));
+    float maxPt = (k == 1) ? 38.0 : ((k == 3) ? 26.0 : 14.0);
+    float sz = (v.size * scaleBoost * pixelRatio * 5.0) / depth;
+    out.pointSize = clamp(sz, 1.15 * pixelRatio, maxPt * pixelRatio);
     return out;
 }
 
@@ -1708,8 +1717,10 @@ vertex CosmicLineOut cosmicLineVert(CosmicLineVertex v [[stage_in]],
                                     constant Uniforms& u [[buffer(1)]],
                                     constant CosmicObjectUniforms& obj [[buffer(2)]]) {
     CosmicLineOut out;
-    out.position = obj.mvp * float4(v.position, 1.0);
-    out.color = float4(v.color.rgb * obj.colorA.rgb, v.color.a * obj.colorA.w);
+    float4 clip = obj.mvp * float4(v.position, 1.0);
+    out.position = clip;
+    float nearFade = smoothstep(0.30, 1.25, clip.w);
+    out.color = float4(v.color.rgb * obj.colorA.rgb, v.color.a * obj.colorA.w * nearFade);
     return out;
 }
 
