@@ -2,6 +2,7 @@ import Foundation
 import Metal
 import MetalKit
 import AppKit
+import SwiftUI
 import simd
 
 struct UniformsGPU {
@@ -14,9 +15,10 @@ struct UniformsGPU {
     var params: SIMD4<Float>
     var params2: SIMD4<Float>
     var viewport: SIMD4<Float>
-    var cosmic: SIMD4<Float>        // x=moodId, y=moodIntensity, z=cosmicTimeGa, w=centerOffsetNDC
-    var cosmicZoom: SIMD4<Float>    // x=cosmicScale, y=genesisLinked, z=spaceDarkness, w=earthFade
-    var terrainParams: SIMD4<Float> // x=styleId(0=stepped,1=curved,2=relief), y=presentBlend, z=reliefAmp, w=contourStrength
+    var cosmic: SIMD4<Float>        // x=moodA, y=moodB, z=cosmicTimeGa, w=centerOffsetNDC
+    var cosmicZoom: SIMD4<Float>    // x=cosmicScale, y=genesisLinked, z=spaceDarkness, w=atmoFade
+    var terrainParams: SIMD4<Float> // x=wStepped, y=wCurved, z=wRelief, w=presentBlend
+    var phaseBlend: SIMD4<Float>    // x=moodBlend, y=snowWeight, z=verifiedWeight, w=reliefAmp
 }
 
 struct SphereVertexGPU {
@@ -108,6 +110,13 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var lastLabelPublishTime: CFTimeInterval = 0
     // Smooth horizontal optical centering offset in NDC (-1..+1)
     private var currentOffsetNDC: Float = 0.0
+    // Smooth 3-way continent style weights (stepped, curved, relief) & click-jump cross-phase transition
+    private var renderedStyleWeights = SIMD3<Float>(1, 0, 0)
+    private var lastObservedGa: Double = -13.80
+    private var jumpFromMood: CosmicVisualMood = .preEarthCosmic
+    private var jumpFromSnow: Float = 0.0
+    private var jumpFromVerified: Float = 0.0
+    private var jumpBlendProgress: Float = 1.0
 
     private var lastFrameTime: CFTimeInterval = CACurrentMediaTime()
     private var cloudTime: Double = 12.0
@@ -125,6 +134,12 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         self.commandQueue = queue
         self.state = state
         super.init()
+        switch state.continentStyle {
+        case .stepped: self.renderedStyleWeights = SIMD3(1, 0, 0)
+        case .curved:  self.renderedStyleWeights = SIMD3(0, 1, 0)
+        case .relief:  self.renderedStyleWeights = SIMD3(0, 0, 1)
+        }
+        self.lastObservedGa = state.cosmicTimeGa
         if state.cosmicScale > 0.35 {
             self.latDeg = 26.0
             self.zoomRatio = 1.45
@@ -302,7 +317,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         dvd.layouts[0].stride = MemoryLayout<DotVertexGPU>.stride
 
         skyPipeline   = try makePipe(vert: "skyVert",   frag: "skyFrag",   vd: nil, blend: false)
-        globePipeline = try makePipe(vert: "globeVert", frag: "globeFrag", vd: svd, blend: false)
+        globePipeline = try makePipe(vert: "globeVert", frag: "globeFrag", vd: svd, blend: true)
         cloudPipeline = try makePipe(vert: "cloudVert", frag: "cloudFrag", vd: svd, blend: true)
         atmoPipeline  = try makePipe(vert: "atmoVert",  frag: "atmoFrag",  vd: svd, blend: true)
         linePipeline  = try makePipe(vert: "lineVert",  frag: "lineFrag",  vd: lvd, blend: true)
@@ -642,6 +657,23 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let desiredOff = targetOffsetNDC(viewWidthPt: view.bounds.width)
         currentOffsetNDC += (desiredOff - currentOffsetNDC) * Float(min(1.0, dt * 9.0))
 
+        // Smooth 3-way Continent Style morphing (stepped <-> curved <-> 3D relief)
+        let targetStyleW: SIMD3<Float> = {
+            switch state.continentStyle {
+            case .stepped: return SIMD3(1, 0, 0)
+            case .curved:  return SIMD3(0, 1, 0)
+            case .relief:  return SIMD3(0, 0, 1)
+            }
+        }()
+        if reduceMotion {
+            renderedStyleWeights = targetStyleW
+        } else {
+            renderedStyleWeights += (targetStyleW - renderedStyleWeights) * Float(min(1.0, dt * 7.5))
+            if simd_length(targetStyleW - renderedStyleWeights) < 0.002 {
+                renderedStyleWeights = targetStyleW
+            }
+        }
+
         // Smooth cosmic scale animation (tier jump / return to Earth)
         if let ts = targetCosmicScale {
             let diff = ts - state.cosmicScale
@@ -674,12 +706,15 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                     state.cosmicScale = 0.0
                     state.cosmicTimeGa = -4.40
                     state.cosmicLabels = []
-                    state.rightPanelTab = .timeline
+                    withAnimation(.easeInOut(duration: 0.35)) { state.rightPanelTab = .timeline }
                     state.playing = true
                     state.syncAccordionForPlayback()
                 } else {
                     state.cosmicScale = nextS
-                    zoomRatio = 1.45
+                    // Ease zoomRatio smoothly from 1.45 -> 1.0 over s = 0.55 -> 0.0 so Phase 1->2 has zero velocity hitch!
+                    let u = max(0.0, min(1.0, nextS / 0.55))
+                    let smoothSpace = u * u * (3.0 - 2.0 * u)
+                    zoomRatio = 1.0 + 0.45 * smoothSpace
                     state.syncAccordionForPlayback()
                     if !isDragging && !reduceMotion {
                         lonDeg += dt * 5.0
@@ -693,7 +728,9 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                     state.cosmicJourney = .none
                 } else {
                     state.cosmicScale = nextS
-                    zoomRatio = 1.45
+                    let u = max(0.0, min(1.0, nextS / 0.55))
+                    let smoothSpace = u * u * (3.0 - 2.0 * u)
+                    zoomRatio = 1.0 + 0.45 * smoothSpace
                     state.syncAccordionForPlayback()
                     if !isDragging && !reduceMotion {
                         lonDeg -= dt * 4.2
@@ -708,10 +745,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let openW = (state.mode == .drift && state.showCosmicTimeline) ? max(300.0, wPt - 614.0) : wPt
         let desiredFit = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, Double(openW / hPt))
         fitDist += (desiredFit - fitDist) * min(1.0, dt * 8.0)
-        if state.mode == .drift && state.cosmicScale > 0.02 {
-            zoomRatio += (1.45 - zoomRatio) * min(1.0, dt * 6.0)
+        if state.mode == .drift && state.cosmicScale > 0.02 && state.cosmicJourney == .none {
+            let u = max(0.0, min(1.0, state.cosmicScale / 0.55))
+            let targetZR = 1.0 + 0.45 * (u * u * (3.0 - 2.0 * u))
+            zoomRatio += (targetZR - zoomRatio) * min(1.0, dt * 6.0)
         } else if state.mode == .drift && state.playing && zoomRatio > 1.02 {
-            // Smooth orbital zoom-in as we land on Hadean Earth!
             zoomRatio += (1.0 - zoomRatio) * min(1.0, dt * 3.8)
         }
         dist = max(1.35, min(fitDist * 1.45, fitDist * zoomRatio))
@@ -719,19 +757,21 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         // Phase 2 & Phase 3: Full-size Earth forward playback (-4.40 Ga -> -0.320 Ga -> 0 Ma Present!)
         if state.mode == .drift && state.playing && state.cosmicJourney == .none && state.cosmicScale <= 0.01 {
             if state.cosmicTimeGa < -0.3205 {
-                // Nonlinear geological pacing so every ancient planetary transformation shines!
+                // Smoothly paced geological cadence so every anticipatory phase morph & glaciation unfolds gracefully!
                 let ga = state.cosmicTimeGa
                 let rateGaPerSec: Double
-                if ga < -4.00 {
-                    rateGaPerSec = 0.28        // Hadean magma cooling (-4.40 -> -4.00 Ga, ~1.4s)
+                if ga < -3.82 {
+                    rateGaPerSec = 0.24        // Hadean cooling -> Archean ocean & craton emergence
                 } else if ga < -2.50 {
-                    rateGaPerSec = 0.65        // Archean ocean & first continents (-4.00 -> -2.50 Ga, ~2.3s)
+                    rateGaPerSec = 0.55        // Archean ocean & first continents -> GOE onset
                 } else if ga < -2.10 {
-                    rateGaPerSec = 0.22        // GOE / BIF & 1st Snowball Earth (-2.50 -> -2.10 Ga, ~1.8s)
-                } else if ga < -0.5388 {
-                    rateGaPerSec = 0.56        // Proterozoic / Rodinia / 2nd Snowball / Ediacaran (~2.8s)
+                    rateGaPerSec = 0.18        // GOE / BIF & 1st Snowball Earth polar freeze & melt
+                } else if ga < -0.84 {
+                    rateGaPerSec = 0.50        // GOE -> Proterozoic blue seas & Rodinia
+                } else if ga < -0.52 {
+                    rateGaPerSec = 0.18        // 2nd Snowball Earth polar freeze & melt into Cambrian
                 } else {
-                    rateGaPerSec = 0.13        // Cambrian -> Ordovician -> Silurian -> Devonian -> Carboniferous (~1.7s)
+                    rateGaPerSec = 0.12        // Early Paleozoic smooth morph into verified Pangaea 320 Ma!
                 }
                 let nextGa = ga + rateGaPerSec * state.speed * dt
                 if nextGa >= -0.320 {
@@ -754,6 +794,29 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 }
                 state.syncAccordionForPlayback()
             }
+        }
+
+        // Detect direct era click-jumps (|ΔGa| > 0.16) and run a silky 0.52s cross-phase morph instead of snapping!
+        if state.mode == .drift {
+            let gaNow = state.cosmicTimeGa
+            if !reduceMotion && state.cosmicScale < 0.35 && abs(gaNow - lastObservedGa) > 0.16 {
+                let prevB = CosmicCatalog.phaseBlend(at: lastObservedGa)
+                let nextB = CosmicCatalog.phaseBlend(at: gaNow)
+                let prevDom = (prevB.moodBlend >= 0.5) ? prevB.moodB : prevB.moodA
+                let nextDom = (nextB.moodBlend >= 0.5) ? nextB.moodB : nextB.moodA
+                if prevDom != nextDom || abs(prevB.snowWeight - nextB.snowWeight) > 0.25 {
+                    jumpFromMood = prevDom
+                    jumpFromSnow = prevB.snowWeight
+                    jumpFromVerified = prevB.verifiedWeight
+                    jumpBlendProgress = 0.0
+                }
+            }
+            lastObservedGa = gaNow
+            if jumpBlendProgress < 1.0 {
+                jumpBlendProgress = reduceMotion ? 1.0 : min(1.0, jumpBlendProgress + Float(dt) / 0.52)
+            }
+        } else {
+            jumpBlendProgress = 1.0
         }
 
         if let tl = targetLon, let tla = targetLat {
@@ -820,15 +883,46 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
         let isDrift = (state.mode == .drift)
         let s = isDrift ? state.cosmicScale : 0.0
-        let mood = state.cosmicMood
-        let verified = (mood == .verifiedPlate) && (s < 0.36)
-        let activeT = isDrift ? state.timeMa : 0.0
-        if isDrift && verified { syncDriftFrames(t: activeT) }
-        if verified { syncCapitalBuffers(t: activeT) }
+
+        // Compute C1-continuous anticipatory phase blend (plus silky 0.52s cross-phase morph on direct era clicks!)
+        var phase: CosmicPhaseBlend = isDrift
+            ? CosmicCatalog.phaseBlend(at: state.cosmicTimeGa)
+            : CosmicPhaseBlend(moodA: .verifiedPlate, moodB: .verifiedPlate, moodBlend: 0, snowWeight: 0, verifiedWeight: 1.0)
+        if isDrift && jumpBlendProgress < 1.0 {
+            let e = jumpBlendProgress * jumpBlendProgress * (3.0 - 2.0 * jumpBlendProgress)
+            let targetDom = (phase.moodBlend >= 0.5) ? phase.moodB : phase.moodA
+            phase = CosmicPhaseBlend(
+                moodA: jumpFromMood,
+                moodB: targetDom,
+                moodBlend: e,
+                snowWeight: jumpFromSnow + (phase.snowWeight - jumpFromSnow) * e,
+                verifiedWeight: jumpFromVerified + (phase.verifiedWeight - jumpFromVerified) * e
+            )
+        }
+
+        // Smoothly damp verifiedWeight when zooming out into space (s: 0.18 -> 0.42)
+        let spaceVerScale: Float = {
+            if s <= 0.18 { return 1.0 }
+            if s >= 0.42 { return 0.0 }
+            let t = (s - 0.18) / (0.42 - 0.18)
+            return Float(1.0 - t * t * (3.0 - 2.0 * t))
+        }()
+        let verW = phase.verifiedWeight * spaceVerScale
+
+        // Pre-load verified PALEOMAP frames throughout anticipatory transitions (-0.48..-0.320 Ga -> 320 Ma, +0.005..+0.42 Ga -> 0 Ma)!
+        let driftT: Double = {
+            guard isDrift else { return 0.0 }
+            if state.cosmicTimeGa >= -0.3205 && state.cosmicTimeGa <= 0.0005 {
+                return state.timeMa
+            }
+            return max(0.0, min(GeoCatalog.maxT, -state.cosmicTimeGa * 1000.0))
+        }()
+        if isDrift && phase.verifiedWeight > 0.001 { syncDriftFrames(t: driftT) }
+        if verW > 0.001 { syncCapitalBuffers(t: driftT) }
 
         // Unified continuous 3D Earth kinematics:
-        // For s <= 1.32: Earth sits dead-center at (0,0,0) inside Tier 1 Moon orbit.
-        // Over s = 1.32 -> 1.98: Earth smoothly glides onto its live 1.0 AU Solar System orbit as focus shifts to the Sun!
+        // For s <= 1.36: Earth sits dead-center at (0,0,0) inside Tier 1 Moon orbit.
+        // Over s = 1.36 -> 1.98: Earth smoothly glides onto its live 1.0 AU Solar System orbit as focus shifts to the Sun!
         // For s >= 2.45: tiny <3px Earth speck fades cleanly via Tier 2 alpha pipeline.
         let rotModel = modelMatrix()
         let earthState = (isDrift && s > 0.005)
@@ -839,7 +933,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             ? rotModel
             : (translationMatrix(earthState.worldPos) * rotModel * uniformScale(earthState.worldRadius))
 
-        // Atmosphere shell smoothly dissolves before Earth leaves center (s: 1.02 -> 1.32) so raySphere is always centered!
+        // Atmosphere shell smoothly dissolves before Earth leaves center (s: 1.02 -> 1.36) so raySphere is always centered!
         let atmoFade: Float = {
             if s <= 1.02 { return 1.0 }
             if s >= CosmicSceneLayer.earthFocusEndScale { return 0.0 }
@@ -854,7 +948,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             return Float(1.0 - t * t * (3.0 - 2.0 * t))
         }()
 
-        // Smoothly rotate sunlight on Earth from Tier 2 Sun's live 3D direction (at s >= 1.98) into museum lighting (at s <= 1.32)
+        // Smoothly rotate sunlight on Earth from Tier 2 Sun's live 3D direction (at s >= 1.98) into museum lighting (at s <= 1.36)
         let earthLightDir: SIMD3<Float> = {
             guard isDrift && s > CosmicSceneLayer.earthFocusEndScale else { return sunDirWorld }
             let d = earthState.sunWorldPos - earthState.worldPos
@@ -864,18 +958,22 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         }()
 
         let vp = viewProjMatrix(aspect: aspect, offsetNDC: offsetNDC)
-        let fFrac: Float = (isDrift && verified) ? Float(activeT - floor(activeT)) : 0.0
-        let cw: Float = (isDrift && verified) ? Float(min(1.0, activeT / 2.0)) : 0.0
+        let fFrac: Float = (isDrift && phase.verifiedWeight > 0.001) ? Float(driftT - floor(driftT)) : 0.0
+        let cw: Float = (isDrift && phase.verifiedWeight > 0.001) ? Float(min(1.0, driftT / 2.0)) : 0.0
 
-        // Continent Style parameters (0 = stepped grid, 1 = smooth curved outline, 2 = 3D relief + contours)
-        let style = state.continentStyle
+        // Smooth 3-way Continent Style weights (stepped, curved, relief) & smooth 3D relief amplitude easing
         let presentBlend: Float = {
             if !isDrift { return 1.0 }
-            let t = max(0.0, min(1.0, Float(1.0 - activeT / 8.0)))
+            let t = max(0.0, min(1.0, Float(1.0 - driftT / 8.0)))
             return t * t * (3.0 - 2.0 * t)
         }()
-        let reliefAmp: Float = (style == .relief && s < 0.85) ? 0.024 : 0.0
-        let contourStrength: Float = (style == .relief) ? 1.0 : 0.0
+        let reliefScaleFade: Float = {
+            if s <= 0.55 { return 1.0 }
+            if s >= 0.90 { return 0.0 }
+            let t = (s - 0.55) / (0.90 - 0.55)
+            return Float(1.0 - t * t * (3.0 - 2.0 * t))
+        }()
+        let reliefAmp: Float = renderedStyleWeights.z * 0.024 * reliefScaleFade
 
         var uniforms = UniformsGPU(
             mvp: vp * earthModel,
@@ -887,9 +985,10 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             params: SIMD4<Float>(fFrac, cw, state.cloudPreset.coverage * cloudScaleFade, isDarkAppearance ? 1.0 : 0.0),
             params2: SIMD4<Float>(state.atmosphereOn ? 1.0 : 0.0, aspect, tan(fovYRad * 0.5), Float(animTime)),
             viewport: SIMD4<Float>(w, h, (isDrift ? 10.5 : 11.5) * scale, 42.0 * scale),
-            cosmic: SIMD4<Float>(Float(mood.rawValue), 1.0, Float(state.cosmicTimeGa), offsetNDC),
+            cosmic: SIMD4<Float>(Float(phase.moodA.rawValue), Float(phase.moodB.rawValue), Float(state.cosmicTimeGa), offsetNDC),
             cosmicZoom: SIMD4<Float>(Float(s), state.cosmicGenesisLinked ? 1.0 : 0.0, Float(state.spaceDarkness), atmoFade),
-            terrainParams: SIMD4<Float>(style.shaderIndex, presentBlend, reliefAmp, contourStrength)
+            terrainParams: SIMD4<Float>(renderedStyleWeights.x, renderedStyleWeights.y, renderedStyleWeights.z, presentBlend),
+            phaseBlend: SIMD4<Float>(phase.moodBlend, phase.snowWeight, phase.verifiedWeight, reliefAmp)
         )
 
         let activeTexA: MTLTexture = isDrift ? driftTexA : ((state.globeResolution == .deg28) ? globeTex128 : globeTex64)
@@ -905,16 +1004,21 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
-        // In flat timeline mode (s <= 0.35), pre-Earth eras hide Earth; in 3D Solar System zoom (0.35 < s < 2.45),
+        // In flat timeline mode (s <= 0.35), pre-Earth fades Earth smoothly out via w1; in 3D Solar System zoom (0.35 < s < 2.45),
         // the real 3D proto-Earth / Earth always renders on its live 1.0 AU orbit and glides seamlessly into center!
-        let effectiveGlobeMood: CosmicVisualMood = (s > 0.35 && mood == .preEarthCosmic) ? .hadeanMagma : mood
-        let drawEarth = (s < CosmicSceneLayer.earthProxyHandoffScale) && (effectiveGlobeMood != .preEarthCosmic)
+        let effMoodA: CosmicVisualMood = (s > 0.35 && phase.moodA == .preEarthCosmic) ? .hadeanMagma : phase.moodA
+        let effMoodB: CosmicVisualMood = (s > 0.35 && phase.moodB == .preEarthCosmic) ? .hadeanMagma : phase.moodB
+        let preEarthOnly = (effMoodA == .preEarthCosmic && effMoodB == .preEarthCosmic)
+        let drawEarth = (s < CosmicSceneLayer.earthProxyHandoffScale) && !preEarthOnly
 
-        // 2. Real 3D Globe Surface (single continuous Earth from 1.0 AU Solar System orbit -> Earth-Moon -> Full Earth!)
+        var planetUniforms = uniforms
+        planetUniforms.cosmic.x = Float(effMoodA.rawValue)
+        planetUniforms.cosmic.y = Float(effMoodB.rawValue)
+
+        // 2. Real 3D Globe Surface (single continuous Earth with silky multi-phase & multi-style morphing!)
         if drawEarth {
-            var earthUniforms = uniforms
+            var earthUniforms = planetUniforms
             earthUniforms.sunDir = SIMD4<Float>(earthLightDir, Float(cloudTime))
-            earthUniforms.cosmic.x = Float(effectiveGlobeMood.rawValue)
 
             enc.setRenderPipelineState(globePipeline)
             enc.setDepthStencilState(depthReadWrite)
@@ -931,8 +1035,18 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // 3. Vector overlays (stepped coastlines ONLY in .stepped mode; borders, graticule & drift tracks hug 3D relief!)
-        if drawEarth && mood != .preEarthCosmic && s < 0.40 {
+        // 3. Vector overlays (smoothly fade coastlines, borders & tracks across phase & style transitions!)
+        let vecScaleFade: Float = {
+            if s <= 0.16 { return 1.0 }
+            if s >= 0.40 { return 0.0 }
+            let t = (s - 0.16) / (0.40 - 0.16)
+            return Float(1.0 - t * t * (3.0 - 2.0 * t))
+        }()
+        let w1Earth: Float = ((effMoodA == .preEarthCosmic) ? (1.0 - phase.moodBlend) : 0.0)
+                           + ((effMoodB == .preEarthCosmic) ? phase.moodBlend : 0.0)
+        let earthPresence = max(0.0, 1.0 - w1Earth)
+
+        if drawEarth && vecScaleFade > 0.004 && earthPresence > 0.01 {
             enc.setRenderPipelineState(linePipeline)
             enc.setDepthStencilState(depthReadOnly)
             enc.setCullMode(.none)
@@ -942,15 +1056,20 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             enc.setVertexTexture(presentTerrainTex, index: 2)
 
             if state.showGraticule && graticuleVertexCount > 0 {
-                var c = SIMD4<Float>(1.0, 1.0, 1.0, 0.44)
+                var c = SIMD4<Float>(1.0, 1.0, 1.0, 0.44 * vecScaleFade * earthPresence)
                 enc.setVertexBuffer(graticuleVB, offset: 0, index: 0)
                 enc.setFragmentBytes(&c, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
                 enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: graticuleVertexCount)
             }
 
-            if verified {
-                if style == .stepped {
-                    var coastCol = SIMD4<Float>(0.106, 0.165, 0.200, 1.0)
+            if phase.verifiedWeight > 0.005 {
+                let verCoastRamp: Float = {
+                    let t = max(0.0, min(1.0, (phase.verifiedWeight - 0.76) / 0.22))
+                    return t * t * (3.0 - 2.0 * t)
+                }()
+                let coastAlpha = verCoastRamp * renderedStyleWeights.x * (1.0 - phase.snowWeight) * vecScaleFade
+                if coastAlpha > 0.005 {
+                    var coastCol = SIMD4<Float>(0.106, 0.165, 0.200, coastAlpha)
                     if isDrift && driftCoastVertexCount > 0 {
                         enc.setVertexBuffer(driftCoastVB, offset: 0, index: 0)
                         enc.setFragmentBytes(&coastCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
@@ -966,49 +1085,56 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                     }
                 }
 
-                if isDrift && state.showCapitals && activeT < 1.0 && bordersVertexCount > 0 {
-                    let bAlpha = Float(0.82 * (1.0 - activeT))
-                    var bCol = (style == .relief)
-                        ? SIMD4<Float>(0.98, 0.94, 0.78, bAlpha * 0.68)
-                        : SIMD4<Float>(0.353, 0.290, 0.071, bAlpha)
-                    enc.setVertexBuffer(bordersVB, offset: 0, index: 0)
-                    enc.setFragmentBytes(&bCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-                    enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: bordersVertexCount)
+                if isDrift && state.showCapitals && driftT < 1.0 && bordersVertexCount > 0 {
+                    let bAlpha = Float(0.82 * (1.0 - driftT)) * phase.verifiedWeight * (1.0 - phase.snowWeight) * vecScaleFade
+                    if bAlpha > 0.004 {
+                        let cFlat = SIMD3<Float>(0.353, 0.290, 0.071)
+                        let cRel  = SIMD3<Float>(0.98, 0.94, 0.78)
+                        let cMix  = simd_mix(cFlat, cRel, SIMD3(repeating: renderedStyleWeights.z))
+                        let aScale = 1.0 - 0.32 * renderedStyleWeights.z
+                        var bCol = SIMD4<Float>(cMix.x, cMix.y, cMix.z, bAlpha * aScale)
+                        enc.setVertexBuffer(bordersVB, offset: 0, index: 0)
+                        enc.setFragmentBytes(&bCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                        enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: bordersVertexCount)
+                    }
                 }
 
                 if isDrift && state.showCapitals, let tvb = trackVB, trackVertexCount > 0 {
-                    var tCol = SIMD4<Float>(0.761, 0.094, 0.357, 0.92)
-                    enc.setVertexBuffer(tvb, offset: 0, index: 0)
-                    enc.setFragmentBytes(&tCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-                    enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: trackVertexCount)
+                    let trAlpha = 0.92 * phase.verifiedWeight * (1.0 - phase.snowWeight) * vecScaleFade
+                    if trAlpha > 0.004 {
+                        var tCol = SIMD4<Float>(0.761, 0.094, 0.357, trAlpha)
+                        enc.setVertexBuffer(tvb, offset: 0, index: 0)
+                        enc.setFragmentBytes(&tCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                        enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: trackVertexCount)
+                    }
                 }
             }
         }
 
-        // 4. Floating Volumetric-Lit Planetary Clouds (dissolves smoothly before Earth leaves center)
-        if drawEarth && state.cloudPreset != .off && cloudScaleFade > 0.005 && mood != .preEarthCosmic && mood != .redGiantMerger {
+        // 4. Floating Volumetric-Lit Planetary Clouds (smoothly adapts across Hadean / Snowball / Red Giant!)
+        if drawEarth && state.cloudPreset != .off && cloudScaleFade > 0.005 {
             enc.setRenderPipelineState(cloudPipeline)
             enc.setDepthStencilState(depthReadOnly)
             enc.setCullMode(.back)
             enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
-            enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
-            enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
+            enc.setVertexBytes(&planetUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+            enc.setFragmentBytes(&planetUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // 5. Physical Rayleigh + Mie Atmospheric Scattering Shell (only while Earth is dead-center at s < 1.32)
-        if drawEarth && state.atmosphereOn && atmoFade > 0.005 && mood != .preEarthCosmic {
+        // 5. Physical Rayleigh + Mie Atmospheric Scattering Shell (smoothly shifts hue across every phase!)
+        if drawEarth && state.atmosphereOn && atmoFade > 0.005 {
             enc.setRenderPipelineState(atmoPipeline)
             enc.setDepthStencilState(depthAlwaysNoWrite)
             enc.setCullMode(.front)
             enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
-            enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
-            enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
+            enc.setVertexBytes(&planetUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+            enc.setFragmentBytes(&planetUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // 6. Capital Dots & 7. Planted Flags (verified Earth range only, hugging displaced 3D mountains!)
-        if verified && state.showCapitals && s < 0.14 {
+        // 6. Capital Dots & 7. Planted Flags (smoothly fade in/out with verifiedWeight & cosmic zoom!)
+        if verW > 0.005 && state.showCapitals && s < 0.17 {
             enc.setRenderPipelineState(dotPipeline)
             enc.setDepthStencilState(depthAlwaysNoWrite)
             enc.setCullMode(.none)

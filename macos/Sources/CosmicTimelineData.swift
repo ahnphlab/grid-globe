@@ -155,6 +155,16 @@ enum CosmicVisualMood: Int32 {
     }
 }
 
+/// Continuous dual-phase blending descriptor so every geological & cosmic map transition
+/// begins anticipating smoothly before boundaries with zero abrupt pops.
+struct CosmicPhaseBlend {
+    var moodA: CosmicVisualMood
+    var moodB: CosmicVisualMood
+    var moodBlend: Float       // 0.0 = 100% moodA, 1.0 = 100% moodB
+    var snowWeight: Float      // 0.0..1.0 polar-to-equator Snowball Earth glaciation overlay
+    var verifiedWeight: Float  // 0.0..1.0 smooth PALEOMAP verified plate / coastline / capital weight
+}
+
 enum CosmicCatalog {
     static let minGa: Double = -13.8
     static let maxGa: Double = 5.0
@@ -170,6 +180,59 @@ enum CosmicCatalog {
         if ga < -0.32 { return .proterozoic }
         if ga < 2.20 { return .futureWarming }
         return .redGiantMerger
+    }
+
+    private static func smoothD(_ e0: Double, _ e1: Double, _ x: Double) -> Float {
+        let t = max(0.0, min(1.0, (x - e0) / max(1e-6, e1 - e0)))
+        return Float(t * t * (3.0 - 2.0 * t))
+    }
+
+    /// Computes C1-continuous anticipation phase weights across the entire 18.8 Ga timeline
+    /// (-13.80 Ga Big Bang -> Hadean -> Archean -> GOE/BIF -> Snowball -> Proterozoic -> Pangaea 320 Ma -> Present -> Future -> Red Giant).
+    static func phaseBlend(at ga: Double) -> CosmicPhaseBlend {
+        // Independent polar-to-equator Snowball Earth glaciation envelopes (Huronian & Cryogenian)
+        let snow1 = smoothD(-2.50, -2.37, ga) * (1.0 - smoothD(-2.28, -2.14, ga))
+        let snow2 = smoothD(-0.84, -0.71, ga) * (1.0 - smoothD(-0.66, -0.54, ga))
+        let snowW = max(snow1, snow2)
+
+        // Smooth verified PALEOMAP readiness (pre-blends over -0.48..-0.320 Ga and exits over +0.005..+0.42 Ga)
+        let verIn  = smoothD(-0.48, -0.320, ga)
+        let verOut = 1.0 - smoothD(0.005, 0.42, ga)
+        let verW   = verIn * verOut
+
+        if ga <= -4.66 {
+            return CosmicPhaseBlend(moodA: .preEarthCosmic, moodB: .preEarthCosmic, moodBlend: 0, snowWeight: 0, verifiedWeight: 0)
+        } else if ga < -4.46 {
+            return CosmicPhaseBlend(moodA: .preEarthCosmic, moodB: .hadeanMagma, moodBlend: smoothD(-4.66, -4.46, ga), snowWeight: 0, verifiedWeight: 0)
+        } else if ga <= -4.22 {
+            return CosmicPhaseBlend(moodA: .hadeanMagma, moodB: .hadeanMagma, moodBlend: 0, snowWeight: 0, verifiedWeight: 0)
+        } else if ga < -3.82 {
+            return CosmicPhaseBlend(moodA: .hadeanMagma, moodB: .archeanOcean, moodBlend: smoothD(-4.22, -3.82, ga), snowWeight: 0, verifiedWeight: 0)
+        } else if ga <= -2.85 {
+            return CosmicPhaseBlend(moodA: .archeanOcean, moodB: .archeanOcean, moodBlend: 0, snowWeight: 0, verifiedWeight: 0)
+        } else if ga < -2.50 {
+            return CosmicPhaseBlend(moodA: .archeanOcean, moodB: .goeBif, moodBlend: smoothD(-2.85, -2.50, ga), snowWeight: 0, verifiedWeight: 0)
+        } else if ga <= -1.88 {
+            return CosmicPhaseBlend(moodA: .goeBif, moodB: .goeBif, moodBlend: 0, snowWeight: snowW, verifiedWeight: 0)
+        } else if ga < -1.44 {
+            return CosmicPhaseBlend(moodA: .goeBif, moodB: .proterozoic, moodBlend: smoothD(-1.88, -1.44, ga), snowWeight: 0, verifiedWeight: 0)
+        } else if ga <= -0.48 {
+            return CosmicPhaseBlend(moodA: .proterozoic, moodB: .proterozoic, moodBlend: 0, snowWeight: snowW, verifiedWeight: 0)
+        } else if ga < -0.320 {
+            let b = smoothD(-0.48, -0.320, ga)
+            return CosmicPhaseBlend(moodA: .proterozoic, moodB: .verifiedPlate, moodBlend: b, snowWeight: 0, verifiedWeight: b)
+        } else if ga <= 0.005 {
+            return CosmicPhaseBlend(moodA: .verifiedPlate, moodB: .verifiedPlate, moodBlend: 0, snowWeight: 0, verifiedWeight: 1.0)
+        } else if ga < 0.42 {
+            let b = smoothD(0.005, 0.42, ga)
+            return CosmicPhaseBlend(moodA: .verifiedPlate, moodB: .futureWarming, moodBlend: b, snowWeight: 0, verifiedWeight: verW)
+        } else if ga <= 1.55 {
+            return CosmicPhaseBlend(moodA: .futureWarming, moodB: .futureWarming, moodBlend: 0, snowWeight: 0, verifiedWeight: 0)
+        } else if ga < 2.60 {
+            return CosmicPhaseBlend(moodA: .futureWarming, moodB: .redGiantMerger, moodBlend: smoothD(1.55, 2.60, ga), snowWeight: 0, verifiedWeight: 0)
+        } else {
+            return CosmicPhaseBlend(moodA: .redGiantMerger, moodB: .redGiantMerger, moodBlend: 0, snowWeight: 0, verifiedWeight: 0)
+        }
     }
 
     /// Bimodal Banded Iron Formation (BIF) curve matching the PDF (-2.5 Ga primary peak, -1.8 Ga secondary peak)

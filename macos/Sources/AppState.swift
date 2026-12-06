@@ -78,9 +78,9 @@ final class AppState: ObservableObject {
                 hoveredCapital = nil
             }
             if cosmicScale > 0.35 && oldValue <= 0.35 && rightPanelTab != .astronomy {
-                rightPanelTab = .astronomy
+                withAnimation(.easeInOut(duration: 0.35)) { rightPanelTab = .astronomy }
             } else if cosmicScale <= 0.12 && oldValue > 0.12 && rightPanelTab != .timeline {
-                rightPanelTab = .timeline
+                withAnimation(.easeInOut(duration: 0.35)) { rightPanelTab = .timeline }
             }
             if cosmicGenesisLinked && cosmicScale > 0.001 {
                 let targetGa = (cosmicJourney == .descentToEarth)
