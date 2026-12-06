@@ -43,8 +43,8 @@ final class AppState: ObservableObject {
     }
 
     // Unified Cosmic & Geological Timeline (-13.8 Ga .. +5.0 Ga)
-    // When cosmicTimeGa is in [-0.32, 0.0], timeMa == -cosmicTimeGa * 1000.0 (verified PALEOMAP drift)
-    @Published var cosmicTimeGa: Double = -0.320 {
+    // Auto-play begins at the very beginning of the Universe (-13.80 Ga, Big Bang) and flows seamlessly to Present Earth!
+    @Published var cosmicTimeGa: Double = -13.80 {
         didSet {
             if cosmicTimeGa >= -0.3205 && cosmicTimeGa <= 0.0005 {
                 let ma = max(0.0, min(GeoCatalog.maxT, -cosmicTimeGa * 1000.0))
@@ -62,28 +62,30 @@ final class AppState: ObservableObject {
         }
     }
 
-    @Published var accordionFocus: AccordionFocus = .phanerozoic
+    @Published var accordionFocus: AccordionFocus = .cosmic
     @Published var showCosmicTimeline: Bool = true {
         didSet { renderer?.markDirty() }
     }
-    @Published var rightPanelTab: RightPanelTab = .timeline
+    @Published var rightPanelTab: RightPanelTab = .astronomy
     @Published var showPanorama: Bool = false
     @Published var selectedEraDetail: EraSpecimen? = nil
     @Published var hoveredMilestoneId: String? = nil
 
     // Multi-Scale Cosmic Zoom & Genesis Descent (s in 0.0 [Earth] .. 8.0 [Observable Universe Edge / Big Bang])
-    @Published var cosmicScale: Double = 0.0 {
+    @Published var cosmicScale: Double = CosmicScaleCatalog.maxScale {
         didSet {
             if cosmicScale > 0.08 {
                 hoveredCapital = nil
             }
             if cosmicScale > 0.35 && oldValue <= 0.35 && rightPanelTab != .astronomy {
                 rightPanelTab = .astronomy
-            } else if cosmicScale <= 0.12 && oldValue > 0.12 && rightPanelTab != .timeline && cosmicJourney == .none {
+            } else if cosmicScale <= 0.12 && oldValue > 0.12 && rightPanelTab != .timeline {
                 rightPanelTab = .timeline
             }
-            if cosmicGenesisLinked && cosmicScale > 0.04 {
-                let targetGa = CosmicScaleCatalog.genesisTimeGa(forScale: cosmicScale)
+            if cosmicGenesisLinked && cosmicScale > 0.001 {
+                let targetGa = (cosmicJourney == .descentToEarth)
+                    ? CosmicScaleCatalog.descentTimeGa(forScale: cosmicScale)
+                    : CosmicScaleCatalog.genesisTimeGa(forScale: cosmicScale)
                 if abs(cosmicTimeGa - targetGa) > 1e-4 {
                     cosmicTimeGa = targetGa
                 }
@@ -94,7 +96,9 @@ final class AppState: ObservableObject {
     @Published var cosmicGenesisLinked: Bool = true {
         didSet {
             if cosmicGenesisLinked && cosmicScale > 0.04 {
-                cosmicTimeGa = CosmicScaleCatalog.genesisTimeGa(forScale: cosmicScale)
+                cosmicTimeGa = (cosmicJourney == .descentToEarth)
+                    ? CosmicScaleCatalog.descentTimeGa(forScale: cosmicScale)
+                    : CosmicScaleCatalog.genesisTimeGa(forScale: cosmicScale)
             } else if !cosmicGenesisLinked && cosmicScale > 0.04 {
                 // Present Universe snapshot
                 cosmicTimeGa = 0.0
@@ -111,7 +115,7 @@ final class AppState: ObservableObject {
         didSet { renderer?.markDirty() }
     }
 
-    @Published var playing: Bool = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    @Published var playing: Bool = false
     @Published var speed: Double = 1.0
 
     // Shared view toggles
@@ -174,6 +178,10 @@ final class AppState: ObservableObject {
         CosmicCatalog.specimen(at: mode == .globe ? 0.0 : cosmicTimeGa)
     }
 
+    var isPlayingForward: Bool {
+        playing || cosmicJourney == .descentToEarth
+    }
+
     init() {
         do {
             self.dataset = try GridGlobeDataset()
@@ -194,6 +202,26 @@ final class AppState: ObservableObject {
            let cs = ContinentStyle(rawValue: savedStyle) {
             self.continentStyle = cs
         }
+
+        // Start automatic unified playback right from the Beginning of the Universe (Big Bang -13.80 Ga -> Present Earth)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            self.cosmicScale = 0.0
+            self.cosmicTimeGa = 0.0
+            self.timeMa = 0.0
+            self.accordionFocus = .phanerozoic
+            self.rightPanelTab = .timeline
+            self.cosmicJourney = .none
+            self.playing = false
+        } else {
+            self.cosmicScale = CosmicScaleCatalog.maxScale
+            self.cosmicTimeGa = -13.80
+            self.timeMa = GeoCatalog.maxT
+            self.accordionFocus = .cosmic
+            self.rightPanelTab = .astronomy
+            self.cosmicGenesisLinked = true
+            self.cosmicJourney = .descentToEarth
+            self.playing = true
+        }
     }
 
     func cycleContinentStyle() {
@@ -204,25 +232,48 @@ final class AppState: ObservableObject {
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
+    /// Starts the complete unbroken 13.8-billion-year journey:
+    /// Big Bang (-13.80 Ga, s=8.0) -> CMB -> Cosmic Web -> Milky Way -> Solar Nebula -> Earth-Moon Birth ->
+    /// Hadean -> Archean -> GOE/BIF -> Snowball Earth -> Proterozoic -> Pangaea (320 Ma) -> Present Earth (0 Ma)!
+    func startFromBigBang() {
+        if mode != .drift { mode = .drift }
+        cosmicGenesisLinked = true
+        showCosmicTimeline = true
+        rightPanelTab = .astronomy
+        accordionFocus = .cosmic
+        renderer?.cancelScaleAnimation()
+        renderer?.snapToBigBangCamera()
+        cosmicScale = CosmicScaleCatalog.maxScale
+        cosmicTimeGa = -13.80
+        timeMa = GeoCatalog.maxT
+        cosmicJourney = .descentToEarth
+        playing = true
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        renderer?.markDirty()
+    }
+
     func togglePlay() {
-        if cosmicJourney != .none {
+        if isPlayingForward || cosmicJourney != .none {
+            playing = false
             cosmicJourney = .none
+            renderer?.markDirty()
             return
         }
-        if cosmicScale > 0.35 {
-            toggleGenesisDescent()
+
+        // Resuming forward unified journey from wherever we are paused
+        if cosmicScale > 0.04 {
+            cosmicGenesisLinked = true
+            cosmicJourney = .descentToEarth
+            playing = true
+            renderer?.cancelScaleAnimation()
+        } else if cosmicTimeGa >= -0.0005 || cosmicTimeGa < -4.565 {
+            // At Present Earth (0 Ma), Future, or flat Pre-Earth era -> start full universe journey from Big Bang!
+            startFromBigBang()
             return
+        } else {
+            // Paused anywhere in Hadean (-4.56 Ga) .. Phanerozoic (-0.001 Ga) -> resume smooth Earth evolution!
+            playing = true
         }
-        if !playing {
-            if !isVerifiedPlateRange || timeMa <= 0.05 {
-                cosmicScale = 0.0
-                renderer?.snapToEarthCamera()
-                cosmicTimeGa = -0.320
-                timeMa = GeoCatalog.maxT
-                accordionFocus = .phanerozoic
-            }
-        }
-        playing.toggle()
         renderer?.markDirty()
     }
 
@@ -233,6 +284,7 @@ final class AppState: ObservableObject {
         cosmicTimeGa = -0.320
         timeMa = GeoCatalog.maxT
         accordionFocus = .phanerozoic
+        rightPanelTab = .timeline
         playing = true
         renderer?.markDirty()
     }
@@ -255,6 +307,7 @@ final class AppState: ObservableObject {
 
     func returnToEarth() {
         cosmicJourney = .none
+        playing = false
         renderer?.animateCosmicScale(to: 0.0)
         if cosmicGenesisLinked {
             cosmicTimeGa = 0.0
@@ -265,17 +318,17 @@ final class AppState: ObservableObject {
 
     func startGenesisDescent() {
         if mode != .drift { mode = .drift }
-        playing = false
         cosmicGenesisLinked = true
-        rightPanelTab = .astronomy
         showCosmicTimeline = true
         if cosmicScale < 0.8 {
-            cosmicScale = CosmicScaleCatalog.maxScale
-            cosmicTimeGa = -13.80
+            startFromBigBang()
+        } else {
+            rightPanelTab = .astronomy
+            renderer?.cancelScaleAnimation()
+            cosmicJourney = .descentToEarth
+            playing = true
+            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
         }
-        renderer?.cancelScaleAnimation()
-        cosmicJourney = .descentToEarth
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
     }
 
     func startCosmicRewind() {
@@ -295,10 +348,31 @@ final class AppState: ObservableObject {
     }
 
     func toggleGenesisDescent() {
-        if cosmicJourney == .descentToEarth {
+        if isPlayingForward {
+            playing = false
             cosmicJourney = .none
         } else {
             startGenesisDescent()
+        }
+    }
+
+    func syncAccordionForPlayback() {
+        let desired: AccordionFocus
+        if cosmicScale > 0.35 || cosmicTimeGa < -4.56 || cosmicTimeGa > 0.001 {
+            desired = .cosmic
+        } else if cosmicTimeGa < -2.50 {
+            desired = .earth
+        } else if cosmicTimeGa < -0.5388 {
+            desired = .proterozoic
+        } else if cosmicTimeGa < -0.066 {
+            desired = .phanerozoic
+        } else {
+            desired = .cenozoic
+        }
+        if accordionFocus != desired {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
+                accordionFocus = desired
+            }
         }
     }
 

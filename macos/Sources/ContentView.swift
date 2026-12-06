@@ -474,16 +474,27 @@ struct ContentView: View {
                 Button {
                     state.toggleGenesisDescent()
                 } label: {
-                    Label(state.cosmicJourney == .descentToEarth
+                    Label(state.isPlayingForward
                           ? l10n.pause
                           : l10n.pick("태초 → 지구 하강", "Big Bang → Earth", "太古→地球"),
-                          systemImage: state.cosmicJourney == .descentToEarth ? "pause.fill" : "arrow.down.circle.fill")
+                          systemImage: state.isPlayingForward ? "pause.fill" : "arrow.down.circle.fill")
                         .font(.caption.weight(.semibold))
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(effectiveDark ? Color(hex: 0xF472B6) : Color(hex: 0xC2185B))
                 .foregroundStyle(.white)
                 .controlSize(.small)
+
+                Button {
+                    state.startFromBigBang()
+                } label: {
+                    Image(systemName: "backward.end.fill")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(l10n.pick("우주 시작(빅뱅 -13.8 Ga)부터 다시 재생 (⌘R)",
+                                "Restart from the Big Bang (-13.8 Ga) (⌘R)",
+                                "宇宙の始まり（ビッグバン）から再生 (⌘R)"))
 
                 Button {
                     if state.cosmicJourney == .rewindToBigBang { state.cosmicJourney = .none }
@@ -498,7 +509,7 @@ struct ContentView: View {
                 Divider().frame(height: 16)
 
                 HStack(spacing: 2) {
-                    ForEach([0.5, 1.0, 2.0], id: \.self) { sp in
+                    ForEach([0.5, 1.0, 2.0, 4.0], id: \.self) { sp in
                         pillToggle(title: sp == 0.5 ? "0.5×" : "\(Int(sp))×", active: state.speed == sp) {
                             state.speed = sp
                         }
@@ -518,8 +529,8 @@ struct ContentView: View {
                     Button {
                         state.togglePlay()
                     } label: {
-                        Label(state.playing ? l10n.pause : (state.timeMa <= 0.05 && state.isVerifiedPlateRange ? l10n.replay : l10n.play),
-                              systemImage: state.playing ? "pause.fill" : "play.fill")
+                        Label(state.isPlayingForward ? l10n.pause : (state.timeMa <= 0.05 && state.isVerifiedPlateRange ? l10n.replay : l10n.play),
+                              systemImage: state.isPlayingForward ? "pause.fill" : "play.fill")
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
@@ -528,13 +539,15 @@ struct ContentView: View {
                     .controlSize(.small)
 
                     Button {
-                        state.restartPangaea()
+                        state.startFromBigBang()
                     } label: {
                         Image(systemName: "backward.end.fill")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .help(l10n.restart)
+                    .help(l10n.pick("우주 시작(빅뱅 -13.8 Ga)부터 다시 재생 (⌘R)",
+                                    "Restart from the Big Bang (-13.8 Ga) (⌘R)",
+                                    "宇宙の始まり（ビッグバン）から再生 (⌘R)"))
 
                     Divider().frame(height: 16)
 

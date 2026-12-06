@@ -187,6 +187,7 @@ struct CosmicScalePanel: View {
                             get: { state.cosmicScale },
                             set: { newVal in
                                 state.cosmicJourney = .none
+                                state.playing = false
                                 state.renderer?.cancelScaleAnimation()
                                 state.cosmicScale = newVal
                             }
@@ -207,9 +208,9 @@ struct CosmicScalePanel: View {
                     state.toggleGenesisDescent()
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: state.cosmicJourney == .descentToEarth ? "pause.fill" : "arrow.down.circle.fill")
+                        Image(systemName: state.isPlayingForward ? "pause.fill" : "arrow.down.circle.fill")
                             .font(.system(size: 11, weight: .semibold))
-                        Text(state.cosmicJourney == .descentToEarth
+                        Text(state.isPlayingForward
                              ? l10n.pick("생성 하강 일시정지", "Pause Descent", "降下を一時停止")
                              : l10n.pick("태초 → 현재 지구 생성 하강", "Big Bang → Earth Descent", "太古→現在 形成降下"))
                             .font(.system(size: 10.8, weight: .semibold))

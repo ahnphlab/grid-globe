@@ -226,10 +226,36 @@ enum CosmicScaleCatalog {
         (8.0, 26.944)    // Observable Horizon & Big Bang Origin
     ]
 
+    // Descent-specific knots so auto-play lands smoothly on Hadean Earth (-4.40 Ga) at s=0.0,
+    // then plays full-size Earth evolution (-4.40 Ga -> -0.32 Ga -> 0 Ma) with zero time jumps!
+    private static let descentKnots: [(s: Double, ga: Double)] = [
+        (0.00,  -4.400),   // Full-size Hadean Earth (hands off seamlessly into Phase 2 Archean -> Proterozoic -> Pangaea -> Present!)
+        (1.05,  -4.510),   // Earth–Moon Theia Giant Impact
+        (2.00,  -4.567),   // Solar Nebula & Protoplanetary Disk (CAI 4.5673 Ga)
+        (3.00,  -4.850),   // Birth Star Cluster & Supernova Enrichment
+        (4.00, -10.200),   // Milky Way Barred Disk & Gaia-Enceladus Assembly
+        (5.00, -12.200),   // Local Group & Supercluster Potential Wells
+        (6.00, -13.400),   // Cosmic Dawn, Reionization & Cosmic Web (JWST era)
+        (7.25, -13.7996),  // Recombination / Planck CMB Surface (t = 380,000 yr, z ≈ 1089)
+        (8.00, -13.8000)   // Big Bang & Cosmic Inflation (t ≈ 10^-36 s)
+    ]
+
     static func genesisTimeGa(forScale s: Double) -> Double {
         let clamped = max(0.0, min(maxScale, s))
         for i in 0..<(genesisKnots.count - 1) {
             let a = genesisKnots[i], b = genesisKnots[i + 1]
+            if clamped <= b.s {
+                let f = (clamped - a.s) / max(1e-6, b.s - a.s)
+                return a.ga + (b.ga - a.ga) * f
+            }
+        }
+        return -13.80
+    }
+
+    static func descentTimeGa(forScale s: Double) -> Double {
+        let clamped = max(0.0, min(maxScale, s))
+        for i in 0..<(descentKnots.count - 1) {
+            let a = descentKnots[i], b = descentKnots[i + 1]
             if clamped <= b.s {
                 let f = (clamped - a.s) / max(1e-6, b.s - a.s)
                 return a.ga + (b.ga - a.ga) * f

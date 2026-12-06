@@ -125,6 +125,10 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         self.commandQueue = queue
         self.state = state
         super.init()
+        if state.cosmicScale > 0.35 {
+            self.latDeg = 26.0
+            self.zoomRatio = 1.45
+        }
         do {
             try buildPipelines()
             buildDepthStates()
@@ -153,6 +157,18 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
     func cancelScaleAnimation() {
         targetCosmicScale = nil
+    }
+
+    func snapToBigBangCamera() {
+        targetCosmicScale = nil
+        targetLon = nil
+        targetLat = nil
+        velLon = 0
+        velLat = 0
+        zoomRatio = 1.45
+        latDeg = 26.0
+        dist = fitDist * 1.45
+        markDirty()
     }
 
     func snapToEarthCamera() {
@@ -186,6 +202,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             targetCosmicScale = nil
             if state.cosmicJourney != .none {
                 state.cosmicJourney = .none
+                state.playing = false
             }
 
             if state.cosmicScale > 0.0001 || (factor > 1.0 && dist >= maxEarthDist - 0.01) {
@@ -640,29 +657,33 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // Cosmic Genesis Descent (Big Bang -> Present Earth) or Cosmic Rewind (Earth -> Big Bang)
+        // =====================================================================
+        // UNIFIED 3-PHASE AUTO-PLAY: Big Bang (-13.80 Ga) -> Present Earth (0 Ma)
+        // Phase 1: Cosmic Scale Descent (s: 8.0 -> 0.0, Time: -13.80 Ga -> -4.40 Ga)
+        // Phase 2: Full-Size Earth Deep-Time Evolution (s = 0.0, -4.40 Ga -> -0.320 Ga)
+        // Phase 3: Verified PALEOMAP Continental Drift (s = 0.0, 320 Ma -> 0 Ma)
+        // =====================================================================
         if state.mode == .drift && state.cosmicJourney != .none {
             let s = state.cosmicScale
-            // Slower lyrical pacing near Big Bang (s>7) and Earth-Solar Birth (s<2.2)
-            let pace: Double = (s > 7.0 || s < 2.2) ? 0.25 : 0.36
+            let pace: Double = (s > 7.0) ? 0.30 : ((s < 2.2) ? 0.36 : 0.42)
             if state.cosmicJourney == .descentToEarth {
                 let nextS = s - pace * state.speed * dt
                 if nextS <= 0.0 {
-                    state.cosmicScale = 0.0
+                    // Land smoothly on full-size Hadean Earth (-4.40 Ga) and flow seamlessly into Phase 2!
                     state.cosmicJourney = .none
-                    zoomRatio = 1.0
+                    state.cosmicScale = 0.0
+                    state.cosmicTimeGa = -4.40
                     state.cosmicLabels = []
-                    // Seamless cinematic handoff into verified 320 Ma -> 0 Ma PALEOMAP continental drift!
-                    state.cosmicTimeGa = -0.320
-                    state.timeMa = GeoCatalog.maxT
-                    state.accordionFocus = .phanerozoic
+                    state.rightPanelTab = .timeline
                     state.playing = true
+                    state.syncAccordionForPlayback()
                 } else {
                     state.cosmicScale = nextS
                     zoomRatio = 1.45
+                    state.syncAccordionForPlayback()
                     if !isDragging && !reduceMotion {
-                        lonDeg += dt * 5.2
-                        latDeg += (27.0 - latDeg) * min(1.0, dt * 1.4)
+                        lonDeg += dt * 5.0
+                        latDeg += (26.0 - latDeg) * min(1.0, dt * 1.4)
                     }
                 }
             } else if state.cosmicJourney == .rewindToBigBang {
@@ -673,33 +694,65 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 } else {
                     state.cosmicScale = nextS
                     zoomRatio = 1.45
+                    state.syncAccordionForPlayback()
                     if !isDragging && !reduceMotion {
                         lonDeg -= dt * 4.2
-                        latDeg += (27.0 - latDeg) * min(1.0, dt * 1.4)
+                        latDeg += (26.0 - latDeg) * min(1.0, dt * 1.4)
                     }
                 }
             }
         }
 
-        // Adjust fit distance smoothly when right panel opens/closes
+        // Adjust fit distance smoothly when right panel opens/closes or transitioning from Space -> Earth
         let wPt = view.bounds.width, hPt = max(1.0, view.bounds.height)
         let openW = (state.mode == .drift && state.showCosmicTimeline) ? max(300.0, wPt - 614.0) : wPt
         let desiredFit = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, Double(openW / hPt))
         fitDist += (desiredFit - fitDist) * min(1.0, dt * 8.0)
         if state.mode == .drift && state.cosmicScale > 0.02 {
             zoomRatio += (1.45 - zoomRatio) * min(1.0, dt * 6.0)
+        } else if state.mode == .drift && state.playing && zoomRatio > 1.02 {
+            // Smooth orbital zoom-in as we land on Hadean Earth!
+            zoomRatio += (1.0 - zoomRatio) * min(1.0, dt * 3.8)
         }
         dist = max(1.35, min(fitDist * 1.45, fitDist * zoomRatio))
 
-        if state.mode == .drift && state.playing && state.isVerifiedPlateRange {
-            let nextT = state.timeMa - 15.0 * state.speed * dt
-            if nextT <= 0.0 {
-                state.timeMa = 0.0
-                state.cosmicTimeGa = 0.0
-                state.playing = false
-            } else {
-                state.timeMa = nextT
-                state.cosmicTimeGa = -nextT / 1000.0
+        // Phase 2 & Phase 3: Full-size Earth forward playback (-4.40 Ga -> -0.320 Ga -> 0 Ma Present!)
+        if state.mode == .drift && state.playing && state.cosmicJourney == .none && state.cosmicScale <= 0.01 {
+            if state.cosmicTimeGa < -0.3205 {
+                // Nonlinear geological pacing so every ancient planetary transformation shines!
+                let ga = state.cosmicTimeGa
+                let rateGaPerSec: Double
+                if ga < -4.00 {
+                    rateGaPerSec = 0.28        // Hadean magma cooling (-4.40 -> -4.00 Ga, ~1.4s)
+                } else if ga < -2.50 {
+                    rateGaPerSec = 0.65        // Archean ocean & first continents (-4.00 -> -2.50 Ga, ~2.3s)
+                } else if ga < -2.10 {
+                    rateGaPerSec = 0.22        // GOE / BIF & 1st Snowball Earth (-2.50 -> -2.10 Ga, ~1.8s)
+                } else if ga < -0.5388 {
+                    rateGaPerSec = 0.56        // Proterozoic / Rodinia / 2nd Snowball / Ediacaran (~2.8s)
+                } else {
+                    rateGaPerSec = 0.13        // Cambrian -> Ordovician -> Silurian -> Devonian -> Carboniferous (~1.7s)
+                }
+                let nextGa = ga + rateGaPerSec * state.speed * dt
+                if nextGa >= -0.320 {
+                    state.cosmicTimeGa = -0.320
+                    state.timeMa = GeoCatalog.maxT
+                } else {
+                    state.cosmicTimeGa = nextGa
+                }
+                state.syncAccordionForPlayback()
+            } else if state.isVerifiedPlateRange {
+                // Phase 3: Verified 1-Ma-resolution PALEOMAP Continental Drift (320 Ma -> Present 0 Ma)
+                let nextT = state.timeMa - 15.0 * state.speed * dt
+                if nextT <= 0.0 {
+                    state.timeMa = 0.0
+                    state.cosmicTimeGa = 0.0
+                    state.playing = false
+                } else {
+                    state.timeMa = nextT
+                    state.cosmicTimeGa = -nextT / 1000.0
+                }
+                state.syncAccordionForPlayback()
             }
         }
 

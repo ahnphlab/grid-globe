@@ -64,9 +64,15 @@ struct GridGlobeApp: App {
 
                 Divider()
 
-                Button(state.playing ? state.l10n.pause : state.l10n.play) { state.togglePlay() }
+                Button(state.isPlayingForward ? state.l10n.pause : state.l10n.play) { state.togglePlay() }
                     .keyboardShortcut(.space, modifiers: [])
                     .disabled(state.mode != .drift)
+
+                Button(state.l10n.pick("우주 시작(빅뱅)부터 다시 재생", "Restart from Big Bang (-13.8 Ga)", "ビッグバンから最初から再生")) {
+                    state.startFromBigBang()
+                }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(state.mode != .drift)
 
                 Button(state.l10n.pick("태초 → 현재 지구 생성 하강", "Big Bang → Earth Genesis Descent", "太古→現在 形成降下")) {
                     state.toggleGenesisDescent()
@@ -96,7 +102,7 @@ struct GridGlobeApp: App {
                 .disabled(state.mode != .drift)
 
                 Button(state.l10n.restart) { state.restartPangaea() }
-                    .keyboardShortcut("r", modifiers: .command)
+                    .keyboardShortcut("r", modifiers: [.command, .option])
                     .disabled(state.mode != .drift)
             }
 
