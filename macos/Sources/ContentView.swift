@@ -59,6 +59,25 @@ struct ContentView: View {
                                             "太古の宇宙から現在の地球へ形成降下を開始 (⇧Space)"))
 
                     Button {
+                        if state.rightPanelTab == .future {
+                            state.selectFutureScenario(.present)
+                            withAnimation(.easeInOut(duration: 0.2)) { state.rightPanelTab = .timeline }
+                        } else {
+                            state.openFutureClimateTab()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: state.futureScenario.isIceAge ? "snowflake" : "thermometer.sun.fill")
+                                .foregroundStyle(state.futureScenario != .present ? Color(hex: state.futureScenario.accentHex) : .primary)
+                            Text(state.l10n.pick("미래 기후", "Future", "未来気候"))
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .help(state.l10n.pick("온난화(+66 m) · 빙하기(-130 m) 미래 지형 및 도시 시나리오",
+                                          "Global Warming (+66 m) & Ice Age (-130 m) Future Terrain & Cities",
+                                          "温暖化(+66m)・氷河期(-130m)の未来地形と都市シナリオ"))
+
+                    Button {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
                             state.showCosmicTimeline.toggle()
                         }
@@ -182,6 +201,47 @@ struct ContentView: View {
                     .allowsHitTesting(false)
                 }
 
+                // 3D-Projected Clickable Future Climate City Beacons (Active in Future Climate Tab / Scenarios)
+                if state.mode == .drift && !state.futureCityLabels.isEmpty {
+                    ZStack {
+                        ForEach(state.futureCityLabels) { lbl in
+                            let c = Color(hex: lbl.accentHex)
+                            Button {
+                                if let city = FutureClimateCatalog.cities.first(where: { $0.id == lbl.cityId }) {
+                                    state.focusFutureCity(city)
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(c)
+                                        .frame(width: lbl.selected ? 7 : 5.5, height: lbl.selected ? 7 : 5.5)
+                                        .shadow(color: c.opacity(0.9), radius: 3)
+                                    VStack(alignment: .leading, spacing: 0.5) {
+                                        Text(lbl.title)
+                                            .font(.system(size: lbl.selected ? 10.5 : 9.2, weight: .bold))
+                                            .foregroundStyle(Color.white.opacity(0.96))
+                                        if lbl.selected || state.futureScenario != .present {
+                                            Text(lbl.statusLabel)
+                                                .font(.system(size: 8.2, weight: .semibold))
+                                                .foregroundStyle(c)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, lbl.selected ? 7 : 5.5)
+                                .padding(.vertical, lbl.selected ? 3.5 : 2.5)
+                                .background(Color(hex: 0x070B16).opacity(lbl.selected ? 0.88 : 0.72),
+                                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(c.opacity(lbl.selected ? 0.90 : 0.42), lineWidth: lbl.selected ? 1.2 : 0.8)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .position(x: lbl.position.x + 22, y: lbl.position.y - 14)
+                        }
+                    }
+                }
+
                 // All Floating Glass Panels & HUD (gracefully shift to high-contrast dark observatory glass in deep space!)
                 ZStack {
                     // Left Floating True-Proportion + Accordion Time Spine (Drift mode)
@@ -232,6 +292,48 @@ struct ContentView: View {
                                     .font(.caption)
                                     .foregroundStyle(.primary.opacity(0.9))
                                     .frame(maxWidth: 310, alignment: .leading)
+                            } else if state.futureScenario != .present {
+                                let sc = state.futureScenario
+                                let scCol = Color(hex: sc.accentHex)
+                                HStack(spacing: 6) {
+                                    Image(systemName: sc.isIceAge ? "snowflake" : "flame.fill")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(scCol)
+                                    Text(sc.horizon(state.lang))
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundStyle(scCol)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(scCol.opacity(0.16), in: Capsule())
+
+                                Text(sc.title(state.lang))
+                                    .font(.system(size: 22, weight: .semibold))
+
+                                HStack(spacing: 8) {
+                                    Text("ΔSL \(sc.seaLevelLabel)")
+                                        .font(.caption.weight(.bold).monospacedDigit())
+                                        .foregroundStyle(scCol)
+                                    Text("·")
+                                        .foregroundStyle(.secondary)
+                                    Text("ΔT \(sc.tempDeltaLabel)")
+                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                    Text("·")
+                                        .foregroundStyle(.secondary)
+                                    Text("CO₂ \(sc.co2Label)")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                if let firstHighlight = sc.terrainHighlights(state.lang).first {
+                                    Text(firstHighlight)
+                                        .font(.caption)
+                                        .foregroundStyle(.primary.opacity(0.9))
+                                        .frame(maxWidth: 320, alignment: .leading)
+                                }
+
+                                continentStyleLegend
                             } else {
                                 if let moodBadge = state.cosmicMood.badge(state.lang) {
                                     HStack(spacing: 5) {

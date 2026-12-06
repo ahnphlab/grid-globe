@@ -19,6 +19,7 @@ struct UniformsGPU {
     var cosmicZoom: SIMD4<Float>    // x=cosmicScale, y=genesisLinked, z=spaceDarkness, w=atmoFade
     var terrainParams: SIMD4<Float> // x=wStepped, y=wCurved, z=wRelief, w=presentBlend
     var phaseBlend: SIMD4<Float>    // x=moodBlend, y=snowWeight, z=verifiedWeight, w=reliefAmp
+    var climateParams: SIMD4<Float> // x=seaLevelNorm(-1..+1), y=warmingIntensity, z=iceAgeIntensity, w=active
 }
 
 struct SphereVertexGPU {
@@ -105,6 +106,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     var isDragging: Bool = false
     private var targetLon: Double?
     private var targetLat: Double?
+    private var targetZoomRatio: Double?
     private var targetCosmicScale: Double?
     private var lastTierHaptic: Int = 0
     private var lastLabelPublishTime: CFTimeInterval = 0
@@ -112,6 +114,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var currentOffsetNDC: Float = 0.0
     // Smooth 3-way continent style weights (stepped, curved, relief) & click-jump cross-phase transition
     private var renderedStyleWeights = SIMD3<Float>(1, 0, 0)
+    // Smooth real-time Future Climate Scenario GPU morph vector (seaLevel, warming, iceAge, active)
+    private var renderedClimateParams = SIMD4<Float>.zero
     private var lastObservedGa: Double = -13.80
     private var jumpFromMood: CosmicVisualMood = .preEarthCosmic
     private var jumpFromSnow: Float = 0.0
@@ -194,22 +198,28 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         markDirty()
     }
 
-    func flyTo(lon: Double, lat: Double) {
+    func flyTo(lon: Double, lat: Double, targetZoomRatio zr: Double? = nil) {
         let diff = ((lon - lonDeg).truncatingRemainder(dividingBy: 360.0) + 540.0).truncatingRemainder(dividingBy: 360.0) - 180.0
         targetLon = lonDeg + diff
         targetLat = max(-89.5, min(89.5, lat))
+        if let zr = zr {
+            targetZoomRatio = max(0.45, min(1.35, zr))
+        }
         velLon = 0
         velLat = 0
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             lonDeg = targetLon!
             latDeg = targetLat!
+            if let zr = targetZoomRatio { zoomRatio = zr }
             targetLon = nil
             targetLat = nil
+            targetZoomRatio = nil
         }
         markDirty()
     }
 
     func zoom(factor: Double) {
+        targetZoomRatio = nil
         let maxEarthDist = fitDist * 1.45
 
         // Continuous seamless Earth <-> Observable Universe cosmic zoom in Drift mode!
@@ -674,6 +684,19 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
+        // Smooth real-time Future Climate Scenario morphing (sea-level rise/drop, Laurentide/Fennoscandian ice sheets, polar melt!)
+        let targetClim: SIMD4<Float> = (state.mode == .drift && state.cosmicScale < 0.35 && abs(state.cosmicTimeGa) < 0.01)
+            ? state.futureScenario.gpuParams
+            : .zero
+        if reduceMotion {
+            renderedClimateParams = targetClim
+        } else {
+            renderedClimateParams += (targetClim - renderedClimateParams) * Float(min(1.0, dt * 3.6))
+            if simd_length(targetClim - renderedClimateParams) < 0.002 {
+                renderedClimateParams = targetClim
+            }
+        }
+
         // Smooth cosmic scale animation (tier jump / return to Earth)
         if let ts = targetCosmicScale {
             let diff = ts - state.cosmicScale
@@ -745,7 +768,13 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let openW = (state.mode == .drift && state.showCosmicTimeline) ? max(300.0, wPt - 614.0) : wPt
         let desiredFit = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, Double(openW / hPt))
         fitDist += (desiredFit - fitDist) * min(1.0, dt * 8.0)
-        if state.mode == .drift && state.cosmicScale > 0.02 && state.cosmicJourney == .none {
+        if let zr = targetZoomRatio, state.cosmicScale <= 0.02 {
+            zoomRatio += (zr - zoomRatio) * min(1.0, dt * 6.0)
+            if abs(zr - zoomRatio) < 0.004 {
+                zoomRatio = zr
+                targetZoomRatio = nil
+            }
+        } else if state.mode == .drift && state.cosmicScale > 0.02 && state.cosmicJourney == .none {
             let u = max(0.0, min(1.0, state.cosmicScale / 0.55))
             let targetZR = 1.0 + 0.45 * (u * u * (3.0 - 2.0 * u))
             zoomRatio += (targetZR - zoomRatio) * min(1.0, dt * 6.0)
@@ -865,8 +894,58 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             } else if !state.cosmicLabels.isEmpty {
                 state.cosmicLabels = []
             }
+            // Project clickable 3D Future City Beacons when Future Climate panel or scenario is active!
+            let showFutureCities = (state.mode == .drift && state.cosmicScale < 0.20 && abs(state.cosmicTimeGa) < 0.01)
+                && (state.rightPanelTab == .future || state.futureScenario != .present)
+            if showFutureCities {
+                state.futureCityLabels = projectFutureCityLabels(viewSizePt: view.bounds.size, offsetNDC: currentOffsetNDC)
+            } else if !state.futureCityLabels.isEmpty {
+                state.futureCityLabels = []
+            }
         }
         dirty = false
+    }
+
+    private func projectFutureCityLabels(viewSizePt: CGSize, offsetNDC: Float) -> [FutureCityScreenLabel] {
+        guard viewSizePt.width > 120, viewSizePt.height > 120 else { return [] }
+        let aspect = Float(viewSizePt.width / viewSizePt.height)
+        let model = modelMatrix()
+        let vp = viewProjMatrix(aspect: aspect, offsetNDC: offsetNDC)
+        let cam = SIMD3<Float>(0, 0, Float(dist))
+        let scenario = state.futureScenario
+        let lang = state.lang
+
+        var out: [FutureCityScreenLabel] = []
+        for city in FutureClimateCatalog.cities {
+            let lp = sphericalXYZ(lonDeg: city.lon, latDeg: city.lat, radius: 1.012)
+            let wp = (model * SIMD4<Float>(lp, 1.0)).xyz
+            let n = simd_normalize((model * SIMD4<Float>(simd_normalize(lp), 0.0)).xyz)
+            let toCam = simd_normalize(cam - wp)
+            let facing = simd_dot(n, toCam)
+            guard facing > 0.22 else { continue }
+
+            let clip = vp * SIMD4<Float>(wp, 1.0)
+            guard clip.w > 0.1 else { continue }
+            let ndc = clip.xyz / clip.w
+            guard ndc.x > -0.92 && ndc.x < 0.92 && ndc.y > -0.88 && ndc.y < 0.88 else { continue }
+
+            let sx = CGFloat(ndc.x * 0.5 + 0.5) * viewSizePt.width
+            let sy = CGFloat(0.5 - ndc.y * 0.5) * viewSizePt.height
+            let minX: CGFloat = 236.0
+            let maxX: CGFloat = state.showCosmicTimeline ? (viewSizePt.width - 396.0) : (viewSizePt.width - 36.0)
+            guard sx > minX && sx < maxX && sy > 76.0 && sy < (viewSizePt.height - 102.0) else { continue }
+            let st = city.status(for: scenario)
+            out.append(FutureCityScreenLabel(
+                id: "fc_\(city.id)",
+                cityId: city.id,
+                title: city.name(lang),
+                statusLabel: scenario == .present ? city.elevationLabel : st.label(lang),
+                position: CGPoint(x: sx, y: sy),
+                accentHex: st.hex,
+                selected: (state.selectedFutureCityId == city.id)
+            ))
+        }
+        return out
     }
 
     @discardableResult
@@ -988,7 +1067,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             cosmic: SIMD4<Float>(Float(phase.moodA.rawValue), Float(phase.moodB.rawValue), Float(state.cosmicTimeGa), offsetNDC),
             cosmicZoom: SIMD4<Float>(Float(s), state.cosmicGenesisLinked ? 1.0 : 0.0, Float(state.spaceDarkness), atmoFade),
             terrainParams: SIMD4<Float>(renderedStyleWeights.x, renderedStyleWeights.y, renderedStyleWeights.z, presentBlend),
-            phaseBlend: SIMD4<Float>(phase.moodBlend, phase.snowWeight, phase.verifiedWeight, reliefAmp)
+            phaseBlend: SIMD4<Float>(phase.moodBlend, phase.snowWeight, phase.verifiedWeight, reliefAmp),
+            climateParams: renderedClimateParams
         )
 
         let activeTexA: MTLTexture = isDrift ? driftTexA : ((state.globeResolution == .deg28) ? globeTex128 : globeTex64)
@@ -1067,7 +1147,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                     let t = max(0.0, min(1.0, (phase.verifiedWeight - 0.76) / 0.22))
                     return t * t * (3.0 - 2.0 * t)
                 }()
-                let coastAlpha = verCoastRamp * renderedStyleWeights.x * (1.0 - phase.snowWeight) * vecScaleFade
+                let climCoastSuppress: Float = {
+                    let t = max(0.0, min(1.0, renderedClimateParams.w / 0.35))
+                    return 1.0 - t * t * (3.0 - 2.0 * t)
+                }()
+                let coastAlpha = verCoastRamp * renderedStyleWeights.x * (1.0 - phase.snowWeight) * vecScaleFade * climCoastSuppress
                 if coastAlpha > 0.005 {
                     var coastCol = SIMD4<Float>(0.106, 0.165, 0.200, coastAlpha)
                     if isDrift && driftCoastVertexCount > 0 {

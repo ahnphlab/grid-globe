@@ -16,14 +16,17 @@ struct CosmicRightColumnView: View {
     var body: some View {
         let l10n = state.l10n
         VStack(spacing: 8) {
-            // Clean dual-mode segment header pill
+            // Clean 3-mode segment header pill (Cosmic Scale | Timeline | Future Climate & Cities)
             HStack(spacing: 4) {
                 tabPill(tab: .astronomy,
                         icon: "sparkles",
-                        label: l10n.pick("우주 스케일 · 천문 발견", "Cosmic Scale & Astronomy", "宇宙スケール・天文学"))
+                        label: l10n.pick("우주 스케일", "Scale", "宇宙"))
                 tabPill(tab: .timeline,
                         icon: "chart.bar.doc.horizontal",
-                        label: l10n.pick("지구 · 우주 연대기", "Earth & Cosmic Timeline", "地球・宇宙年表"))
+                        label: l10n.pick("연대기", "Timeline", "年表"))
+                tabPill(tab: .future,
+                        icon: state.futureScenario.isIceAge ? "snowflake" : "thermometer.sun.fill",
+                        label: l10n.pick("미래 기후·도시", "Future", "未来気候"))
             }
             .padding(4)
             .frame(width: 368)
@@ -35,41 +38,51 @@ struct CosmicRightColumnView: View {
                 CosmicScalePanel(state: state)
                     .frame(maxHeight: .infinity)
                     .transition(.opacity)
-            } else {
+                EraFaunaCard(state: state)
+                    .frame(width: 368, height: 106)
+            } else if state.rightPanelTab == .timeline {
                 CosmicTimelinePanel(state: state)
                     .frame(maxHeight: .infinity)
                     .transition(.opacity)
+                EraFaunaCard(state: state)
+                    .frame(width: 368, height: 106)
+            } else {
+                FutureClimatePanel(state: state)
+                    .frame(maxHeight: .infinity)
+                    .transition(.opacity)
             }
-
-            EraFaunaCard(state: state)
-                .frame(width: 368, height: 106)
         }
         .animation(.easeInOut(duration: 0.18), value: state.rightPanelTab)
     }
 
     private func tabPill(tab: RightPanelTab, icon: String, label: String) -> some View {
         let active = (state.rightPanelTab == tab)
+        let tabTint: Color = (tab == .future) ? Color(hex: state.futureScenario.accentHex) : accentColor
         return Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                state.rightPanelTab = tab
+            if tab == .future {
+                state.openFutureClimateTab()
+            } else {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    state.rightPanelTab = tab
+                }
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                 Text(label)
-                    .font(.system(size: 11, weight: active ? .bold : .medium))
+                    .font(.system(size: 10.5, weight: active ? .bold : .medium))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
-            .padding(.horizontal, 6)
-            .background(active ? accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, 5)
+            .background(active ? tabTint.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(active ? accentColor.opacity(0.55) : Color.clear, lineWidth: 1)
+                    .strokeBorder(active ? tabTint.opacity(0.55) : Color.clear, lineWidth: 1)
             )
-            .foregroundStyle(active ? accentColor : .secondary)
+            .foregroundStyle(active ? tabTint : .secondary)
         }
         .buttonStyle(.plain)
     }

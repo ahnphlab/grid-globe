@@ -115,6 +115,13 @@ final class AppState: ObservableObject {
         didSet { renderer?.markDirty() }
     }
 
+    // Future Climate Scenarios (Global Warming +1..+66 m & Milankovitch Ice Age -45..-130 m) & Present Cities
+    @Published var futureScenario: FutureClimateScenario = .present {
+        didSet { renderer?.markDirty() }
+    }
+    @Published var selectedFutureCityId: String? = "seoul"
+    @Published var futureCityLabels: [FutureCityScreenLabel] = []
+
     @Published var playing: Bool = false
     @Published var speed: Double = 1.0
 
@@ -237,6 +244,8 @@ final class AppState: ObservableObject {
     /// Hadean -> Archean -> GOE/BIF -> Snowball Earth -> Proterozoic -> Pangaea (320 Ma) -> Present Earth (0 Ma)!
     func startFromBigBang() {
         if mode != .drift { mode = .drift }
+        futureScenario = .present
+        futureCityLabels = []
         cosmicGenesisLinked = true
         showCosmicTimeline = true
         rightPanelTab = .astronomy
@@ -278,6 +287,8 @@ final class AppState: ObservableObject {
     }
 
     func restartPangaea() {
+        futureScenario = .present
+        futureCityLabels = []
         cosmicJourney = .none
         cosmicScale = 0.0
         renderer?.snapToEarthCamera()
@@ -294,6 +305,10 @@ final class AppState: ObservableObject {
         let anchor = CosmicScaleCatalog.tiers[idx].sAnchor
         cosmicJourney = .none
         playing = false
+        if idx > 0 {
+            futureScenario = .present
+            futureCityLabels = []
+        }
         if mode != .drift { mode = .drift }
         if idx == 0 {
             returnToEarth()
@@ -382,6 +397,9 @@ final class AppState: ObservableObject {
             cosmicJourney = .none
         }
         let clamped = max(CosmicCatalog.minGa, min(CosmicCatalog.maxGa, ga))
+        if clamped < -0.005 && futureScenario != .present {
+            futureScenario = .present
+        }
         cosmicTimeGa = clamped
         if clamped >= -0.3205 && clamped <= 0.0005 {
             timeMa = max(0, min(GeoCatalog.maxT, -clamped * 1000.0))
@@ -441,6 +459,62 @@ final class AppState: ObservableObject {
 
     func flyTo(lon: Double, lat: Double) {
         renderer?.flyTo(lon: lon, lat: lat)
+    }
+
+    func openFutureClimateTab() {
+        if mode != .drift { mode = .drift }
+        playing = false
+        cosmicJourney = .none
+        showCosmicTimeline = true
+        withAnimation(.easeInOut(duration: 0.25)) {
+            rightPanelTab = .future
+        }
+        if cosmicScale > 0.05 {
+            renderer?.animateCosmicScale(to: 0.0)
+        }
+        if abs(cosmicTimeGa) > 0.005 {
+            cosmicTimeGa = 0.0
+            timeMa = 0.0
+        }
+        renderer?.markDirty()
+    }
+
+    func selectFutureScenario(_ scenario: FutureClimateScenario) {
+        if mode != .drift { mode = .drift }
+        playing = false
+        cosmicJourney = .none
+        showCosmicTimeline = true
+        withAnimation(.easeInOut(duration: 0.25)) {
+            rightPanelTab = .future
+            futureScenario = scenario
+        }
+        if cosmicScale > 0.05 {
+            renderer?.animateCosmicScale(to: 0.0)
+        }
+        if abs(cosmicTimeGa) > 0.005 || abs(timeMa) > 0.05 {
+            cosmicTimeGa = 0.0
+            timeMa = 0.0
+        }
+        // Automatically switch to Relief terrain when entering a Future Climate Scenario from stepped if user hasn't picked curved/relief?
+        // Actually all 3 styles respond live to sea-level rise/drop & ice sheets, so we preserve user's chosen style!
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        renderer?.markDirty()
+    }
+
+    func focusFutureCity(_ city: FutureCityProjection) {
+        selectedFutureCityId = city.id
+        if mode != .drift { mode = .drift }
+        playing = false
+        cosmicJourney = .none
+        if cosmicScale > 0.05 {
+            renderer?.animateCosmicScale(to: 0.0)
+        }
+        if abs(cosmicTimeGa) > 0.005 || abs(timeMa) > 0.05 {
+            cosmicTimeGa = 0.0
+            timeMa = 0.0
+        }
+        renderer?.flyTo(lon: city.lon, lat: city.lat, targetZoomRatio: 0.66)
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
     func focusCapital(index i: Int) {

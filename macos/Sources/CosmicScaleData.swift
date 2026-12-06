@@ -6,6 +6,7 @@ import simd
 enum RightPanelTab: String, CaseIterable, Identifiable {
     case astronomy
     case timeline
+    case future
     var id: String { rawValue }
 }
 

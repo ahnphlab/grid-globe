@@ -346,6 +346,51 @@ let oceanTrenches: [RidgeSeg] = [
     RidgeSeg(lon0: 96, lat0: 2, lon1: 120, lat1: -11, widthDeg: 2.6, peak: 0.26) // Java Trench
 ]
 
+// Real-World Shallow Continental Shelves (< 130 m depth -> exposed as land bridges during Ice Age!)
+let shallowShelves: [GeoBlob] = [
+    GeoBlob(lon: 122.8, lat: 34.8,  rx: 5.8,  ry: 5.6, strength: 0.96), // Yellow Sea / Bohai / West Korea Shelf (~44 m avg!)
+    GeoBlob(lon: 128.0, lat: 33.0,  rx: 3.6,  ry: 2.8, strength: 0.84), // Korea Strait / East China Sea Shelf
+    GeoBlob(lon: 3.0,   lat: 54.0,  rx: 6.2,  ry: 3.8, strength: 0.94), // Doggerland / North Sea Shelf
+    GeoBlob(lon: -3.2,  lat: 50.2,  rx: 4.2,  ry: 2.2, strength: 0.88), // English Channel / Celtic Sea
+    GeoBlob(lon: -170.0,lat: 62.2,  rx: 14.0, ry: 5.5, strength: 0.96), // Beringia Land Bridge (Alaska side)
+    GeoBlob(lon: 175.0, lat: 63.0,  rx: 10.0, ry: 5.0, strength: 0.92), // Beringia Land Bridge (Siberia side)
+    GeoBlob(lon: 106.5, lat: 2.5,   rx: 10.5, ry: 9.2, strength: 0.96), // Sundaland (Gulf of Thailand, South China Sea, Java Sea)
+    GeoBlob(lon: 135.5, lat: -11.5, rx: 10.5, ry: 5.2, strength: 0.94), // Sahul Shelf (Arafura Sea / Torres Strait)
+    GeoBlob(lon: 146.5, lat: -39.5, rx: 3.2,  ry: 2.2, strength: 0.90), // Bass Strait (Australia-Tasmania)
+    GeoBlob(lon: 51.5,  lat: 26.8,  rx: 4.5,  ry: 2.8, strength: 0.95), // Persian Gulf
+    GeoBlob(lon: 13.8,  lat: 44.2,  rx: 2.4,  ry: 2.2, strength: 0.88), // Northern Adriatic Sea
+    GeoBlob(lon: -63.0, lat: -46.0, rx: 5.5,  ry: 7.5, strength: 0.86), // Patagonian Shelf / Falklands
+    GeoBlob(lon: -79.5, lat: 25.0,  rx: 5.0,  ry: 4.2, strength: 0.85), // Florida / Bahamas Platform
+    GeoBlob(lon: -89.5, lat: 22.0,  rx: 4.5,  ry: 3.0, strength: 0.85), // Campeche / Yucatan Bank
+    GeoBlob(lon: -52.0, lat: 46.5,  rx: 6.5,  ry: 4.0, strength: 0.84), // Grand Banks of Newfoundland
+    GeoBlob(lon: 135.0, lat: 74.0,  rx: 32.0, ry: 4.5, strength: 0.90), // Laptev & East Siberian Arctic Shelf
+    GeoBlob(lon: 68.0,  lat: 72.5,  rx: 16.0, ry: 4.5, strength: 0.82)  // Kara & Barents Shelf
+]
+
+// Real-World Low-Lying Alluvial Plains & Coastal Deltas (< 66 m -> progressively inundated during Global Warming!)
+let lowlandDeltas: [GeoBlob] = [
+    GeoBlob(lon: 126.6, lat: 36.6,  rx: 1.4,  ry: 1.9, strength: 0.82), // West Korea / Incheon / Han River / Honam Lowlands
+    GeoBlob(lon: 118.2, lat: 34.8,  rx: 4.2,  ry: 5.0, strength: 0.92), // North China Plain & Yangtze Delta (Shanghai, Tianjin)
+    GeoBlob(lon: 113.4, lat: 22.8,  rx: 1.8,  ry: 1.4, strength: 0.85), // Pearl River Delta (Guangzhou / Shenzhen / HK)
+    GeoBlob(lon: 140.0, lat: 35.8,  rx: 1.1,  ry: 0.9, strength: 0.82), // Tokyo Bay / Kanto Plain
+    GeoBlob(lon: 89.8,  lat: 23.4,  rx: 3.2,  ry: 2.5, strength: 0.96), // Ganges-Brahmaputra Delta (Bangladesh / Dhaka / Kolkata)
+    GeoBlob(lon: 100.5, lat: 14.2,  rx: 1.8,  ry: 2.0, strength: 0.92), // Chao Phraya Delta (Bangkok)
+    GeoBlob(lon: 105.6, lat: 10.2,  rx: 2.2,  ry: 1.8, strength: 0.94), // Mekong Delta (Ho Chi Minh)
+    GeoBlob(lon: 107.0, lat: -5.8,  rx: 3.6,  ry: 1.5, strength: 0.86), // North Java (Jakarta) & East Sumatra
+    GeoBlob(lon: 6.2,   lat: 53.0,  rx: 5.5,  ry: 2.4, strength: 0.92), // Netherlands (Amsterdam), Denmark, North German Plain
+    GeoBlob(lon: 0.3,   lat: 52.0,  rx: 1.8,  ry: 1.3, strength: 0.82), // East England / London Thames & Fens
+    GeoBlob(lon: 11.8,  lat: 45.1,  rx: 1.8,  ry: 0.9, strength: 0.88), // Po Valley & Venice Lagoon
+    GeoBlob(lon: 31.1,  lat: 30.9,  rx: 1.8,  ry: 1.2, strength: 0.92), // Nile Delta (Cairo / Alexandria)
+    GeoBlob(lon: 46.8,  lat: 31.2,  rx: 2.6,  ry: 2.0, strength: 0.86), // Lower Mesopotamia (Tigris-Euphrates)
+    GeoBlob(lon: -81.5, lat: 27.8,  rx: 2.4,  ry: 3.4, strength: 0.96), // Florida Peninsula (Miami)
+    GeoBlob(lon: -90.8, lat: 30.8,  rx: 4.2,  ry: 2.6, strength: 0.90), // Mississippi Delta & Gulf Coastal Plain
+    GeoBlob(lon: -75.8, lat: 37.8,  rx: 3.2,  ry: 3.6, strength: 0.84), // US Atlantic Coastal Plain (NY / DC / Delmarva)
+    GeoBlob(lon: -55.0, lat: -1.5,  rx: 8.0,  ry: 3.2, strength: 0.86), // Lower Amazon Basin
+    GeoBlob(lon: -59.0, lat: -34.2, rx: 3.6,  ry: 3.0, strength: 0.84), // Río de la Plata / Pampas (Buenos Aires)
+    GeoBlob(lon: 49.5,  lat: 46.5,  rx: 5.5,  ry: 3.2, strength: 0.86), // Caspian Depression
+    GeoBlob(lon: 72.0,  lat: 62.5,  rx: 12.0, ry: 6.5, strength: 0.80)  // West Siberian Lowland
+]
+
 // Real-World Arid Desert Zones (A channel)
 let deserts: [GeoBlob] = [
     GeoBlob(lon: 11.0,  lat: 23.0,  rx: 25.0, ry: 8.5, strength: 1.00), // Sahara
@@ -411,11 +456,42 @@ for y in 0..<H {
             // Crisp alpine ridges modulate the mountain spines
             let shapedMountain = ridgeH * (0.58 + 0.48 * rNoise + 0.18 * fineNoise)
             let shapedPlateau  = platH * (0.86 + 0.18 * rNoise)
-            let h = max(basePlain, max(shapedMountain, shapedPlateau)) * min(1.0, 0.35 + coastRamp * 0.65)
+            var h = max(basePlain, max(shapedMountain, shapedPlateau)) * min(1.0, 0.35 + coastRamp * 0.65)
+
+            // Apply authentic low-lying alluvial plains & deltas (< 66 m) so sea-level rise floods true vulnerable basins!
+            var deltaFlatten: Float = 0
+            for d in lowlandDeltas {
+                let dx = lonDiff(lon, d.lon) / d.rx
+                let dy = (lat - d.lat) / d.ry
+                let d2 = dx * dx + dy * dy
+                if d2 < 4.5 {
+                    deltaFlatten = max(deltaFlatten, exp(-d2 * 1.15) * d.strength)
+                }
+            }
+            if deltaFlatten > 0.01 && shapedMountain < 0.25 {
+                let lowH = (0.012 + 0.042 * min(1.0, distInland[idx] / 14.0) + fineNoise * 0.018) * min(1.0, distInland[idx] / 2.2)
+                h = h * (1.0 - deltaFlatten * 0.86) + lowH * (deltaFlatten * 0.86)
+            }
             elevNorm = 0.50 + min(0.50, h * 0.50)
         } else {
             // Ocean bathymetry: shallow shelf near coast -> abyssal basin (~0.18) -> mid-ocean ridges / trenches
-            let basinDepth = 0.50 - 0.34 * (1.0 - exp(-distSea[idx] / 11.5))
+            var basinDepth = 0.50 - 0.34 * (1.0 - exp(-distSea[idx] / 11.5))
+
+            // Authentic shallow continental shelves (< 130 m) that emerge as Ice-Age land bridges (Yellow Sea, Doggerland, Beringia, Sundaland, Sahul!)
+            var shelfPlatform: Float = 0
+            for sh in shallowShelves {
+                let dx = lonDiff(lon, sh.lon) / sh.rx
+                let dy = (lat - sh.lat) / sh.ry
+                let d2 = dx * dx + dy * dy
+                if d2 < 4.5 {
+                    shelfPlatform = max(shelfPlatform, exp(-d2 * 1.05) * sh.strength)
+                }
+            }
+            if shelfPlatform > 0.01 {
+                let shallowTarget = 0.445 + 0.044 * exp(-distSea[idx] / 10.0) + (rNoise - 0.5) * 0.018
+                basinDepth = max(basinDepth, basinDepth * (1.0 - shelfPlatform) + shallowTarget * shelfPlatform)
+            }
+
             var ridgeBoost: Float = 0
             for s in oceanRidges {
                 let d = distToSegmentDeg(lon, lat, s)
@@ -431,7 +507,7 @@ for y in 0..<H {
                 }
             }
             let b = basinDepth + ridgeBoost * 0.55 - trenchDrop * 0.45 + (rNoise - 0.5) * 0.04
-            elevNorm = max(0.01, min(0.492, b))
+            elevNorm = max(0.01, min(0.494, b))
         }
 
         // Aridity / Desert Biome channel (A)

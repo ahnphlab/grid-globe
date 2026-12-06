@@ -15,6 +15,7 @@ struct Uniforms {
     float4 cosmicZoom;     // x = cosmicScale (0..8), y = genesisLinked (0|1), z = spaceDarkness (0..1), w = atmoFade (0..1)
     float4 terrainParams;  // x = wStepped (0..1), y = wCurved (0..1), z = wRelief (0..1), w = presentBlend (0..1)
     float4 phaseBlend;     // x = moodBlend (0..1), y = snowWeight (0..1), z = verifiedWeight (0..1), w = reliefAmp
+    float4 climateParams;  // x = seaLevelNorm (-1..-0.01 IceAge .. 0 .. +1 Warming), y = warmingIntensity, z = iceAgeIntensity, w = active
 };
 
 struct CosmicObjectUniforms {
@@ -443,6 +444,47 @@ TerrainSample sampleTerrainAt(float2 uv,
             pElev = clamp(pElev + (alpineDetail - 0.42) * 0.14 * smoothstep(0.08, 0.42, pElev), 0.0, 1.0);
         }
 
+        // Future Climate Scenario real-time sea-level shift (+1..+66 m flooding / -45..-130 m shelf exposure) & biome shift
+        float climActive = u.climateParams.w;
+        float sl = u.climateParams.x;
+        float warmI = u.climateParams.y;
+        float iceI = u.climateParams.z;
+        if (climActive > 0.001 && pb > 0.01) {
+            if (sl > 0.001) {
+                // Calibrated to real +66 m National Geographic / Bedmap2 elevation contour:
+                // floods Florida, Netherlands, Denmark, Bangladesh, North China Plain, Mekong, West Korea & deltas while preserving Scotland, Italy spine, Japan & Korea mountains!
+                float floodH = sl * 0.088 * pb;
+                float dryMask = smoothstep(floodH - 0.012, floodH + 0.012, pElev);
+                float prevLand = pLand;
+                pLand = pLand * dryMask;
+                float newlyFlooded = clamp(prevLand - pLand, 0.0, 1.0);
+                pShelf = max(pShelf, newlyFlooded * 0.96);
+                pElev = max(0.0, (pElev - floodH) / max(0.25, 1.0 - floodH));
+                pBathy = max(pBathy, newlyFlooded * 0.12);
+            } else if (sl < -0.001) {
+                float exposeH = (-sl) * 0.195 * pb;
+                float emerged = smoothstep(exposeH + 0.020, exposeH - 0.016, pBathy) * (1.0 - pt.r);
+                pLand = clamp(max(pLand, emerged), 0.0, 1.0);
+                float shelfElev = clamp((exposeH - pBathy) * 0.52, 0.0, 0.10);
+                pElev = max(pElev, shelfElev * emerged);
+                pBathy = max(0.0, (pBathy - exposeH) / max(0.25, 1.0 - exposeH));
+                pShelf = clamp(pShelf + (-sl) * 0.35, 0.0, 1.0);
+            }
+            float latAbsC = abs(asin(clamp(localP.y, -1.0, 1.0))) * 57.29578;
+            if (warmI > 0.001) {
+                // Melting Greenland & Antarctic ice caps lower polar dome height & expand subtropical arid belts (Xu et al. 2020)
+                float polarCap = smoothstep(64.0, 74.0, latAbsC);
+                pElev *= (1.0 - polarCap * warmI * 0.42);
+                float subtropBelt = exp(-pow((latAbsC - 32.0) / 14.0, 2.0));
+                pArid = clamp(pArid + warmI * subtropBelt * 0.36, 0.0, 1.0);
+            }
+            if (iceI > 0.001) {
+                // Drier mid-latitude steppe & exposed shelf plains during Glacial Maximum
+                float steppeBelt = exp(-pow((latAbsC - 38.0) / 16.0, 2.0));
+                pArid = clamp(pArid + iceI * steppeBelt * 0.24, 0.0, 1.0);
+            }
+        }
+
         out.land = mix(dLand, pLand, pb);
         out.shelf = mix(dShelf, pShelf, pb);
         out.elev = mix(dElev, pElev, pb);
@@ -506,7 +548,66 @@ TerrainSample sampleBlendedTerrain(float2 uv,
     return sampleTerrainAt(uv, localP, mA, u, texA, texB, presentTex, detailed);
 }
 
-/// Evaluates scalar vertex displacement height [0..1] in Relief mode (smoothly morphs across phases & glaciations!)
+inline float lonDiffDeg(float a, float b) {
+    float d = a - b;
+    if (d > 180.0) d -= 360.0;
+    if (d < -180.0) d += 360.0;
+    return d;
+}
+
+/// Authentic asymmetric Peltier ICE-6G_C / LGM continental ice sheets (0..1) driven by iceAge (0..1).
+/// Covers Canada / Toronto / NYC (Laurentide), Scandinavia / Oslo / N. Europe (Fennoscandian), Greenland, Antarctica & Alpine peaks,
+/// while keeping East Asia (Seoul, Tokyo, Shanghai) ice-free cold steppe alongside the dried Yellow Sea!
+inline float futureGlacialIceSheet(float3 localP, float elev, float iceAge) {
+    if (iceAge <= 0.002) return 0.0;
+    float lat = asin(clamp(localP.y, -1.0, 1.0)) * 57.29578;
+    float lon = atan2(localP.x, localP.z) * 57.29578;
+    float n = snoise3(localP * 6.5) * 0.13 + snoise3(localP * 14.0) * 0.05;
+
+    float grow = smoothstep(0.04, 1.0, iceAge);
+    float spread = mix(0.46, 1.0, grow);
+
+    float dome = 0.0;
+    // 1. Laurentide + Cordilleran Ice Sheets (Hudson Bay -> Great Lakes / Toronto / NYC ~40.7N)
+    {
+        float dx = lonDiffDeg(lon, -82.0) / (28.0 * spread);
+        float dy = (lat - mix(62.0, 56.0, grow)) / (17.8 * spread);
+        dome = max(dome, exp(-(dx * dx + dy * dy) * 1.12));
+        float dxC = lonDiffDeg(lon, -124.0) / (15.0 * spread);
+        float dyC = (lat - 58.0) / (10.5 * spread);
+        dome = max(dome, exp(-(dxC * dxC + dyC * dyC) * 1.25));
+    }
+    // 2. Fennoscandian & British-Irish Ice Sheets (Scandinavia / Oslo -> N. Germany / N. Britain ~52N)
+    {
+        float dx = lonDiffDeg(lon, 19.0) / (21.5 * spread);
+        float dy = (lat - mix(64.5, 61.2, grow)) / (10.8 * spread);
+        dome = max(dome, exp(-(dx * dx + dy * dy) * 1.22));
+        float dxB = lonDiffDeg(lon, -3.5) / (6.8 * spread);
+        float dyB = (lat - 55.8) / (4.5 * spread);
+        dome = max(dome, exp(-(dxB * dxB + dyB * dyB) * 1.35) * smoothstep(0.28, 0.90, iceAge));
+    }
+    // 3. Greenland / Iceland & ragged organic Arctic Sea Ice Pack
+    {
+        float dxG = lonDiffDeg(lon, -40.0) / 22.0;
+        float dyG = (lat - 72.0) / 14.0;
+        dome = max(dome, exp(-(dxG * dxG + dyG * dyG) * 1.1));
+        dome = max(dome, smoothstep(mix(78.0, 71.5, grow), mix(84.0, 78.5, grow), lat + n * 18.0));
+    }
+    // 4. Expanded Antarctic Ice Sheet & Patagonian Ice Sheet
+    {
+        dome = max(dome, smoothstep(mix(-69.0, -59.5, grow), mix(-73.0, -64.5, grow), lat));
+        float dxP = lonDiffDeg(lon, -71.5) / (4.5 * spread);
+        float dyP = (lat - (-47.0)) / (8.5 * spread);
+        dome = max(dome, exp(-(dxP * dxP + dyP * dyP) * 1.3) * smoothstep(0.25, 0.85, iceAge));
+    }
+    // 5. Lowered Alpine / Himalayan / Rockies mountain snowlines
+    float alpine = smoothstep(mix(0.68, 0.34, grow), mix(0.84, 0.50, grow), elev) * smoothstep(18.0, 32.0, abs(lat));
+    dome = max(dome, alpine * 0.85);
+
+    return smoothstep(0.32, 0.56, dome + n) * smoothstep(0.0, 0.18, iceAge);
+}
+
+/// Evaluates scalar vertex displacement height [0..1] in Relief mode (smoothly morphs across phases, sea level & 3D ice domes!)
 inline float sampleVertexElevation(float2 uv,
                                    float3 localP,
                                    constant Uniforms& u,
@@ -520,7 +621,12 @@ inline float sampleVertexElevation(float2 uv,
     TerrainSample ts = sampleBlendedTerrain(uv, localP, u, texA, texB, presentTex, false);
     float landMask = smoothstep(0.42, 0.56, ts.land);
     float snowDamp = 1.0 - u.phaseBlend.y * 0.72;
-    return ts.elev * landMask * snowDamp;
+    float h = ts.elev * landMask * snowDamp;
+    if (u.climateParams.z > 0.002 && u.terrainParams.w > 0.1) {
+        float iceDome = futureGlacialIceSheet(localP, ts.elev, u.climateParams.z);
+        h = max(h, iceDome * 0.52 * u.climateParams.z);
+    }
+    return h;
 }
 
 vertex GlobeOut globeVert(SphereVertex v [[stage_in]],
@@ -550,7 +656,7 @@ inline float3 mapColor(float k, float cw) {
 }
 
 /// Physical hypsometric elevation + climate biome color ramp for Realistic Relief mode
-inline float3 reliefLandColor(float elev, float aridity, float latAbsDeg, int mood) {
+inline float3 reliefLandColor(float elev, float aridity, float latAbsDeg, int mood, float warmMelt) {
     if (mood == 3) {
         // Archean volcanic cratons & proto-highlands
         float3 low = float3(0.48, 0.46, 0.34);
@@ -592,13 +698,13 @@ inline float3 reliefLandColor(float elev, float aridity, float latAbsDeg, int mo
     float desertMask = aridity * (1.0 - smoothstep(0.45, 0.74, elev));
     col = mix(col, cDesert, desertMask * 0.85);
 
-    // High-latitude boreal tundra & Greenland / Antarctica glacial ice sheets
+    // High-latitude boreal tundra & Greenland / Antarctica glacial ice sheets (melt smoothly under warmMelt!)
     float tundraMask = smoothstep(54.0, 68.0, latAbsDeg) * (1.0 - smoothstep(0.45, 0.72, elev));
-    col = mix(col, cTundra, tundraMask * 0.55);
+    col = mix(col, mix(cTundra, cLowForest * 1.05, warmMelt * 0.75), tundraMask * 0.55);
 
-    float polarIce = smoothstep(66.5, 76.0, latAbsDeg) * smoothstep(0.10, 0.34, elev)
-                   + smoothstep(73.5, 81.0, latAbsDeg) * 0.85;
-    float alpineSnow = smoothstep(0.70, 0.88, elev);
+    float polarIce = (smoothstep(66.5, 76.0, latAbsDeg) * smoothstep(0.10, 0.34, elev)
+                   + smoothstep(73.5, 81.0, latAbsDeg) * 0.85) * (1.0 - warmMelt * 0.96);
+    float alpineSnow = smoothstep(mix(0.70, 0.88, warmMelt), mix(0.88, 0.98, warmMelt), elev);
     col = mix(col, cSnow, clamp(max(polarIce, alpineSnow), 0.0, 1.0));
     return col;
 }
@@ -641,7 +747,7 @@ inline void steppedPalette(int mood, float3 p, thread float3& seaCol, thread flo
     }
 }
 
-inline void curvedPalette(int mood, float3 localP, float aridity, float latAbsDeg,
+inline void curvedPalette(int mood, float3 localP, float aridity, float latAbsDeg, float warmMelt,
                           thread float3& seaDeep, thread float3& seaShelf, thread float3& landCol) {
     if (mood == 3) {
         seaDeep  = float3(0.16, 0.42, 0.38);
@@ -663,7 +769,7 @@ inline void curvedPalette(int mood, float3 localP, float aridity, float latAbsDe
         float3 warmPlain = float3(0.91, 0.83, 0.52);
         float3 polarIce  = float3(0.92, 0.96, 0.98);
         landCol = mix(temperate, warmPlain, clamp(0.38 + aridity * 0.58, 0.0, 1.0));
-        landCol = mix(landCol, polarIce, smoothstep(67.0, 77.5, latAbsDeg));
+        landCol = mix(landCol, polarIce, smoothstep(67.0, 77.5, latAbsDeg) * (1.0 - warmMelt * 0.96));
     }
 }
 
@@ -733,11 +839,11 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
         float3 nAccum = float3(0.0);
         float styleNorm = max(0.0001, wStepped + wCurved + wRelief);
 
-        // --- STYLE 0: STEPPED GRID CONTINENTS (Rectilinear blocks smoothly morphing across eras!) ---
+        // --- STYLE 0: STEPPED GRID CONTINENTS (Rectilinear blocks smoothly morphing across eras & sea level!) ---
         if (wStepped > 0.001) {
             float3 sAlbedo;
             float sSea;
-            if (mA == 0 && mB == 0) {
+            if (mA == 0 && mB == 0 && u.climateParams.w <= 0.01) {
                 // Verified PALEOMAP / Present-day stepped grid (100% crisp fast path!)
                 constexpr sampler nearestSamp(s_address::repeat, t_address::clamp_to_edge, filter::nearest);
                 float ka = texA.sample(nearestSamp, in.uv).r;
@@ -746,6 +852,46 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
                 float cw = u.params.y;
                 sAlbedo = mix(mapColor(ka, cw), mapColor(kb, cw), f);
                 sSea = mix(ka <= 0.25 ? 1.0 : 0.0, kb <= 0.25 ? 1.0 : 0.0, f);
+            } else if (mA == 0 && mB == 0 && u.climateParams.w > 0.01) {
+                // Present Earth Future Climate Scenario in Stepped mode: dynamic rectilinear coastlines responding to sea-level shift!
+                const float2 gDim = float2(128.0, 64.0);
+                float2 gCoord = in.uv * gDim;
+                float2 cell = floor(gCoord);
+                float2 frac = fract(gCoord);
+                float2 cellUV = (cell + 0.5) / gDim;
+                float3 cellP = unitDirFromUV(cellUV);
+
+                bool isLand = sampleTerrainAt(cellUV, cellP, 0, u, texA, texB, presentTex, false).land > 0.48;
+                float2 uvL = float2(fract((cell.x - 1.0 + 0.5) / gDim.x), cellUV.y);
+                float2 uvR = float2(fract((cell.x + 1.0 + 0.5) / gDim.x), cellUV.y);
+                float2 uvU = float2(cellUV.x, clamp((cell.y - 1.0 + 0.5) / gDim.y, 0.005, 0.995));
+                float2 uvD = float2(cellUV.x, clamp((cell.y + 1.0 + 0.5) / gDim.y, 0.005, 0.995));
+                bool landL = sampleTerrainAt(uvL, unitDirFromUV(uvL), 0, u, texA, texB, presentTex, false).land > 0.48;
+                bool landR = sampleTerrainAt(uvR, unitDirFromUV(uvR), 0, u, texA, texB, presentTex, false).land > 0.48;
+                bool landU = sampleTerrainAt(uvU, unitDirFromUV(uvU), 0, u, texA, texB, presentTex, false).land > 0.48;
+                bool landD = sampleTerrainAt(uvD, unitDirFromUV(uvD), 0, u, texA, texB, presentTex, false).land > 0.48;
+
+                float bwX = max(0.065, fwidth(gCoord.x) * 1.1);
+                float bwY = max(0.065, fwidth(gCoord.y) * 1.1);
+                bool onCoast = ((isLand != landL) && frac.x < bwX)
+                            || ((isLand != landR) && frac.x > 1.0 - bwX)
+                            || ((isLand != landU) && frac.y < bwY)
+                            || ((isLand != landD) && frac.y > 1.0 - bwY);
+
+                constexpr sampler linSampC(s_address::repeat, t_address::clamp_to_edge, filter::linear);
+                bool origLand = presentTex.sample(linSampC, cellUV, level(0)).r > 0.48;
+                float3 seaCol = (origLand && !isLand) ? float3(0.24, 0.72, 0.88) : float3(0.5059, 0.8471, 0.8157);
+                float3 landCol = (!origLand && isLand) ? float3(0.84, 0.78, 0.44) : float3(0.9647, 0.8275, 0.1765);
+                float3 climStepped = onCoast ? float3(0.106, 0.165, 0.200) : (isLand ? landCol : seaCol);
+                float climSea = (isLand || onCoast) ? 0.0 : 1.0;
+
+                constexpr sampler nearestSamp(s_address::repeat, t_address::clamp_to_edge, filter::nearest);
+                float ka = texA.sample(nearestSamp, in.uv).r;
+                float3 baseStepped = mapColor(ka, u.params.y);
+                float baseSea = (ka <= 0.25) ? 1.0 : 0.0;
+                float cwActive = smoothstep(0.0, 0.4, u.climateParams.w);
+                sAlbedo = mix(baseStepped, climStepped, cwActive);
+                sSea = mix(baseSea, climSea, cwActive);
             } else {
                 // Deep-time & cross-boundary rectilinear grid (128x64) that smoothly reshapes cell-by-cell into Pangaea / Future!
                 const float2 gDim = float2(128.0, 64.0);
@@ -824,15 +970,16 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
             float shoreLine = 1.0 - smoothstep(0.45, 1.45, shoreDist);
 
             float3 seaDeep, seaShelf, landCol;
+            float warmM = u.climateParams.y;
             if (cA && cB && mb > 0.001 && mA != mB) {
                 float3 sdA, ssA, lcA, sdB, ssB, lcB;
-                curvedPalette(mA, localP, ts.aridity, latAbsDeg, sdA, ssA, lcA);
-                curvedPalette(mB, localP, ts.aridity, latAbsDeg, sdB, ssB, lcB);
+                curvedPalette(mA, localP, ts.aridity, latAbsDeg, warmM, sdA, ssA, lcA);
+                curvedPalette(mB, localP, ts.aridity, latAbsDeg, warmM, sdB, ssB, lcB);
                 seaDeep  = mix(sdA, sdB, mb);
                 seaShelf = mix(ssA, ssB, mb);
                 landCol  = mix(lcA, lcB, mb);
             } else {
-                curvedPalette(cA ? mA : mB, localP, ts.aridity, latAbsDeg, seaDeep, seaShelf, landCol);
+                curvedPalette(cA ? mA : mB, localP, ts.aridity, latAbsDeg, warmM, seaDeep, seaShelf, landCol);
             }
 
             float3 oceanCol = mix(seaDeep, seaShelf, smoothstep(0.10, 0.90, ts.shelf));
@@ -875,14 +1022,15 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
             float3 rN = normalize(N - (T * gx + B * gy) * slopeAmp);
 
             float3 landCol, oceanCol;
+            float warmM = u.climateParams.y;
             if (cA && cB && mb > 0.001 && mA != mB) {
-                landCol  = mix(reliefLandColor(ts.elev, ts.aridity, latAbsDeg, mA),
-                               reliefLandColor(ts.elev, ts.aridity, latAbsDeg, mB), mb);
+                landCol  = mix(reliefLandColor(ts.elev, ts.aridity, latAbsDeg, mA, warmM),
+                               reliefLandColor(ts.elev, ts.aridity, latAbsDeg, mB, warmM), mb);
                 oceanCol = mix(reliefOceanColor(ts.bathy, ts.shelf, mA),
                                reliefOceanColor(ts.bathy, ts.shelf, mB), mb);
             } else {
                 int activeM = cA ? mA : mB;
-                landCol  = reliefLandColor(ts.elev, ts.aridity, latAbsDeg, activeM);
+                landCol  = reliefLandColor(ts.elev, ts.aridity, latAbsDeg, activeM, warmM);
                 oceanCol = reliefOceanColor(ts.bathy, ts.shelf, activeM);
             }
             float3 rAlbedo = mix(oceanCol, landCol, landMask);
@@ -925,6 +1073,28 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
         albedo = colAccum / styleNorm;
         isSea  = seaAccum / styleNorm;
         Nshade = normalize(nAccum / styleNorm);
+
+        // Future Climate Scenario visual clarity: highlight newly inundated coastal basins (Warming)
+        // and newly emerged continental-shelf land bridges (Ice Age) + subtle old coastline ghost!
+        if (u.climateParams.w > 0.01 && u.terrainParams.w > 0.1 && (wCurved > 0.01 || wRelief > 0.01)) {
+            constexpr sampler linSampP(s_address::repeat, t_address::clamp_to_edge, filter::linear);
+            float origLand = presentTex.sample(linSampP, in.uv, level(0)).r;
+            float sl = u.climateParams.x;
+            float curLand = smoothstep(0.46, 0.54, ts.land);
+            if (sl > 0.005) {
+                float flooded = clamp(smoothstep(0.46, 0.54, origLand) - curLand, 0.0, 1.0);
+                // Crisp submerged turquoise-cyan highlight + delicate original present shoreline reference!
+                float origShoreDist = abs(origLand - 0.50) / max(0.004, fwidth(origLand));
+                float origShore = (1.0 - smoothstep(0.45, 1.35, origShoreDist)) * (1.0 - curLand);
+                albedo = mix(albedo, float3(0.16, 0.64, 0.84), flooded * 0.42);
+                albedo = mix(albedo, float3(0.95, 0.52, 0.36), origShore * 0.48 * smoothstep(0.05, 0.35, sl));
+            } else if (sl < -0.005) {
+                float emerged = clamp(curLand - smoothstep(0.46, 0.54, origLand), 0.0, 1.0);
+                // Pale olive-ochre dry continental shelf steppe (Yellow Sea, Doggerland, Beringia, Sundaland, Sahul!)
+                float3 steppeTint = float3(0.66, 0.68, 0.46);
+                albedo = mix(albedo, steppeTint, emerged * 0.54);
+            }
+        }
     }
 
     // ========================================================================
@@ -988,6 +1158,26 @@ fragment float4 globeFrag(GlobeOut in [[stage_in]],
             emissive *= (1.0 - iceMask);
             isSea    = mix(isSea, 0.65, iceMask);
             Nshade   = normalize(mix(Nshade, N, iceMask * 0.72));
+        }
+    }
+
+    // ========================================================================
+    // FUTURE ICE AGE ASYMMETRIC CONTINENTAL ICE SHEETS (Laurentide / Fennoscandian / Patagonian / Antarctica)
+    // ========================================================================
+    if (u.climateParams.z > 0.002 && u.terrainParams.w > 0.1) {
+        float iceAgeI = u.climateParams.z;
+        float elevHint = (u.climateParams.w > 0.01) ? max(0.0, (presentTex.sample(sampler(s_address::repeat, t_address::clamp_to_edge, filter::linear), in.uv, level(0)).g - 0.50) * 2.0) : 0.0;
+        float gIce = futureGlacialIceSheet(localP, elevHint, iceAgeI);
+        if (gIce > 0.002) {
+            float flow = fbm4(localP * 4.5);
+            float crevasse = 1.0 - abs(snoise3(localP * 11.5));
+            float ridgeIce = smoothstep(0.84, 0.97, crevasse);
+            float3 domeCol = mix(float3(0.84, 0.92, 0.98), float3(0.97, 0.99, 1.0), smoothstep(-0.3, 0.45, flow));
+            domeCol = mix(domeCol, float3(0.62, 0.82, 0.95), ridgeIce * 0.42);
+            albedo = mix(albedo, domeCol, gIce);
+            isSea = mix(isSea, 0.52, gIce);
+            Nshade = normalize(mix(Nshade, N, gIce * 0.65));
+            iceMask = max(iceMask, gIce);
         }
     }
 
@@ -1169,6 +1359,10 @@ fragment float4 atmoFrag(AtmoOut in [[stage_in]], constant Uniforms& u [[buffer(
     const float HR = 0.0165 * sc;
     const float HM = 0.0062 * sc;
     float3 betaR = mix(moodBetaRBase(mA), moodBetaRBase(mB), mb) / sc;
+    if (u.climateParams.w > 0.005) {
+        betaR = mix(betaR, float3(2.05, 2.35, 4.10) / sc, u.climateParams.y * 0.45); // Global Warming warm amber haze
+        betaR = mix(betaR, float3(0.76, 2.45, 6.20) / sc, u.climateParams.z * 0.38); // Glacial crisp blue-white sky
+    }
     const float3 betaM = float3(0.68) / sc;
 
     float3 ro = u.cameraPos.xyz;
