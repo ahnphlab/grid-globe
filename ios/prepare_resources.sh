@@ -35,9 +35,22 @@ if [ -d "$REPO_ROOT/macos/Resources/EraPlates" ]; then
     cp "$REPO_ROOT/macos/Resources/EraPlates/"* "$OUT_DATA/EraPlates/"
 fi
 
-echo "2/3 Generating 1024x1024 iOS/iPadOS AppIcon..."
+echo "2/3 Generating 1024x1024 iOS/iPadOS & macOS AppIcons..."
 ICON_OUT="$IOS_DIR/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
 swift -module-cache-path "$MODCACHE" "$REPO_ROOT/macos/Resources/make_icon.swift" "$ICON_OUT" "$OUT_DATA/globe_data.json" --ios
+
+MAC_ICONSET="$IOS_DIR/macOS/Assets-macOS.xcassets/AppIcon.appiconset"
+mkdir -p "$MAC_ICONSET"
+swift -module-cache-path "$MODCACHE" "$REPO_ROOT/macos/Resources/make_icon.swift" "$MAC_ICONSET/icon_512x512@2x.png" "$OUT_DATA/globe_data.json"
+sips -z 16 16 "$MAC_ICONSET/icon_512x512@2x.png" --out "$MAC_ICONSET/icon_16x16.png" >/dev/null
+sips -z 32 32 "$MAC_ICONSET/icon_512x512@2x.png" --out "$MAC_ICONSET/icon_16x16@2x.png" >/dev/null
+sips -z 32 32 "$MAC_ICONSET/icon_512x512@2x.png" --out "$MAC_ICONSET/icon_32x32.png" >/dev/null
+sips -z 64 64 "$MAC_ICONSET/icon_512x512@2x.png" --out "$MAC_ICONSET/icon_32x32@2x.png" >/dev/null
+sips -z 128 128 "$MAC_ICONSET/icon_512x512@2x.png" --out "$MAC_ICONSET/icon_128x128.png" >/dev/null
+sips -z 256 256 "$MAC_ICONSET/icon_512x512@2x.png" --out "$MAC_ICONSET/icon_128x128@2x.png" >/dev/null
+sips -z 256 256 "$MAC_ICONSET/icon_512x512@2x.png" --out "$MAC_ICONSET/icon_256x256.png" >/dev/null
+sips -z 512 512 "$MAC_ICONSET/icon_512x512@2x.png" --out "$MAC_ICONSET/icon_256x256@2x.png" >/dev/null
+sips -z 512 512 "$MAC_ICONSET/icon_512x512@2x.png" --out "$MAC_ICONSET/icon_512x512.png" >/dev/null
 
 echo "3/3 Done! iOS/iPadOS resources ready:"
 du -sh "$OUT_DATA" "$ICON_OUT"

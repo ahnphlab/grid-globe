@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "07021FD928762EC7A8EA174A"
+               BlueprintIdentifier = "E5AA7D63DB87DA0C785082AD"
                BuildableName = "Grid Globe.app"
                BlueprintName = "GridGlobe"
                ReferencedContainer = "container:GridGlobe.xcodeproj">
@@ -36,7 +36,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "07021FD928762EC7A8EA174A"
+            BlueprintIdentifier = "E5AA7D63DB87DA0C785082AD"
             BuildableName = "Grid Globe.app"
             BlueprintName = "GridGlobe"
             ReferencedContainer = "container:GridGlobe.xcodeproj">
@@ -53,7 +53,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "07021FD928762EC7A8EA174A"
+            BlueprintIdentifier = "E5AA7D63DB87DA0C785082AD"
             BuildableName = "Grid Globe.app"
             BlueprintName = "GridGlobe"
             ReferencedContainer = "container:GridGlobe.xcodeproj">
