@@ -103,12 +103,15 @@ struct EraFaunaCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .strokeBorder(isHovering ? accentColor.opacity(0.65) : Color.primary.opacity(0.11), lineWidth: isHovering ? 1.4 : 1)
+            .dimensionalFrostedGlass(
+                cornerRadius: 16,
+                palette: GlassPalette.forCosmic(ga: state.cosmicTimeGa, scale: state.cosmicScale, futureScenario: state.futureScenario),
+                isDark: colorScheme == .dark
             )
-            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.40 : 0.12), radius: 16, y: 6)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(isHovering ? accentColor.opacity(0.75) : Color.clear, lineWidth: 1.5)
+            )
             .scaleEffect(isHovering ? 1.012 : 1.0)
             .animation(.easeOut(duration: 0.16), value: isHovering)
             .animation(.easeInOut(duration: 0.25), value: sp.id)

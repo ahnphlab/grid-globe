@@ -92,6 +92,7 @@ swiftc \
     "$SCRIPT_DIR/Sources/CosmicSceneRenderer.swift" \
     "$SCRIPT_DIR/Sources/MetalGlobeRenderer.swift" \
     "$SCRIPT_DIR/Sources/MetalGlobeView.swift" \
+    "$SCRIPT_DIR/Sources/GlassDesignSystem.swift" \
     "$SCRIPT_DIR/Sources/TimeColumnView.swift" \
     "$SCRIPT_DIR/Sources/CosmicTimelineView.swift" \
     "$SCRIPT_DIR/Sources/CosmicScalePanel.swift" \

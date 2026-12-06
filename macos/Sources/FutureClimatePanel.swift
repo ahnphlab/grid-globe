@@ -205,9 +205,11 @@ struct FutureClimatePanel: View {
         }
         .padding(11)
         .frame(width: 368)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.10), radius: 14, y: 6)
+        .dimensionalFrostedGlass(
+            cornerRadius: 18,
+            palette: scenario.isIceAge ? .sky : .pink,
+            isDark: colorScheme == .dark
+        )
     }
 
     // MARK: - Subviews
@@ -237,8 +239,8 @@ struct FutureClimatePanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 7)
-        .padding(.vertical, 5)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.vertical, 5.5)
+        .frostedSubcard(cornerRadius: 9, tint: tint, isDark: colorScheme == .dark)
     }
 
     private func cityCard(_ city: FutureCityProjection, lang: AppLang, l10n: L10n) -> some View {

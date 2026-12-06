@@ -8,8 +8,15 @@ struct ContentView: View {
         colorScheme == .dark || state.spaceDarkness > 0.55
     }
 
+    private var activeGlassPalette: GlassPalette {
+        if state.isLineageActive {
+            return (state.lineageFilter == .maternalMt) ? .pink : .sky
+        }
+        return GlassPalette.forCosmic(ga: state.cosmicTimeGa, scale: state.cosmicScale, futureScenario: state.futureScenario)
+    }
+
     private var accentColor: Color {
-        effectiveDark ? Color(hex: 0xF472B6) : Color(hex: 0xC2185B)
+        activeGlassPalette.deep(isDark: effectiveDark)
     }
 
     var body: some View {
@@ -408,8 +415,7 @@ struct ContentView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(.ultraThinMaterial.opacity(0.88), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                        .dimensionalFrostedGlass(cornerRadius: 16, palette: activeGlassPalette, isDark: effectiveDark, elevated: false)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .padding(.leading, 228)
                         .padding(.top, 14)
@@ -568,9 +574,7 @@ struct ContentView: View {
             }
         }
         .padding(3.5)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.11), lineWidth: 1))
-        .shadow(color: Color.black.opacity(effectiveDark ? 0.34 : 0.10), radius: 12, y: 4)
+        .dimensionalFrostedCapsule(palette: activeGlassPalette, isDark: effectiveDark, elevated: false)
     }
 
     private func legendDot(_ color: Color, _ label: String) -> some View {
@@ -743,9 +747,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
-        .shadow(color: Color.black.opacity(effectiveDark ? 0.40 : 0.12), radius: 18, y: 6)
+        .dimensionalFrostedCapsule(palette: activeGlassPalette, isDark: effectiveDark, elevated: true)
     }
 
     private func cloudPresetRow(_ preset: CloudPreset, label: String) -> some View {
@@ -822,9 +824,7 @@ struct ContentView: View {
         }
         .padding(12)
         .frame(width: cardW, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.22), radius: 18, y: 6)
+        .dimensionalFrostedGlass(cornerRadius: 14, palette: activeGlassPalette, isDark: effectiveDark, elevated: true)
         .position(x: x + cardW * 0.5, y: y + cardH * 0.5)
     }
 }

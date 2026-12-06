@@ -134,12 +134,11 @@ struct HumanLineagePanel: View {
         }
         .padding(11)
         .frame(width: 368)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(effectiveDark ? 0.14 : 0.10), lineWidth: 1)
+        .dimensionalFrostedGlass(
+            cornerRadius: 18,
+            palette: (state.lineageFilter == .maternalMt) ? .pink : .sky,
+            isDark: effectiveDark
         )
-        .shadow(color: Color.black.opacity(effectiveDark ? 0.35 : 0.10), radius: 14, y: 6)
     }
 
     // MARK: - 1. Time Scrubber, Playback & Ice Age Paleocoastline Sync
@@ -202,9 +201,14 @@ struct HumanLineagePanel: View {
                     .foregroundStyle(.primary)
             }
 
-            Slider(value: sliderBinding, in: 0...1)
-                .controlSize(.small)
-                .tint(Color(hex: 0x38BDF8))
+            LiquidGlassScrubber(
+                value: sliderBinding,
+                range: 0.0...1.0,
+                palette: (state.lineageFilter == .maternalMt) ? .pink : .sky,
+                isDark: effectiveDark,
+                trackHeight: 8.0,
+                dropletDiameter: 17
+            )
 
             HStack(spacing: 6) {
                 Button {
@@ -236,9 +240,12 @@ struct HumanLineagePanel: View {
                 }
             }
         }
-        .padding(8)
-        .background(cardBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
+        .padding(9)
+        .frostedSubcard(
+            cornerRadius: 11,
+            tint: (state.lineageFilter == .maternalMt) ? Color(hex: 0xF472B6) : Color(hex: 0x38BDF8),
+            isDark: effectiveDark
+        )
     }
 
     private func camPresetPill(_ label: String, lon: Double, lat: Double, zoom: Double) -> some View {

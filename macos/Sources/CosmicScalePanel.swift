@@ -9,12 +9,26 @@ struct CosmicRightColumnView: View {
     @ObservedObject var state: AppState
     @Environment(\.colorScheme) private var colorScheme
 
+    private var isDark: Bool {
+        colorScheme == .dark || state.spaceDarkness > 0.5
+    }
+
+    private var headerPalette: GlassPalette {
+        switch state.rightPanelTab {
+        case .astronomy: return state.cosmicScale > 0.35 ? .sky : .pink
+        case .timeline:  return GlassPalette.forCosmic(ga: state.cosmicTimeGa, scale: state.cosmicScale, futureScenario: state.futureScenario)
+        case .future:    return state.futureScenario.isIceAge ? .sky : .pink
+        case .lineage:   return (state.lineageFilter == .maternalMt) ? .pink : .sky
+        }
+    }
+
     private var accentColor: Color {
-        (colorScheme == .dark || state.spaceDarkness > 0.5) ? Color(hex: 0xF472B6) : Color(hex: 0xC2185B)
+        headerPalette.deep(isDark: isDark)
     }
 
     var body: some View {
         let l10n = state.l10n
+        let dark = isDark
         VStack(spacing: 8) {
             // Clean 4-mode segment header pill (Scale | Timeline | Future Climate | Human Lineage)
             HStack(spacing: 3) {
@@ -33,9 +47,7 @@ struct CosmicRightColumnView: View {
             }
             .padding(4)
             .frame(width: 368)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
-            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.08), radius: 10, y: 4)
+            .dimensionalFrostedGlass(cornerRadius: 13, palette: headerPalette, isDark: dark, elevated: false)
 
             if state.rightPanelTab == .astronomy {
                 CosmicScalePanel(state: state)
@@ -204,12 +216,12 @@ struct CosmicScalePanel: View {
                     }
                 }
 
-                // Continuous Logarithmic Scale Scrubber (0.0 Earth .. 8.0 Big Bang)
+                // Continuous Logarithmic Scale Scrubber (0.0 Earth .. 8.0 Big Bang) — Liquid-Glass Bar & Droplet!
                 HStack(spacing: 6) {
                     Text(l10n.pick("지구", "Earth", "地球"))
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    Slider(
+                    LiquidGlassScrubber(
                         value: Binding(
                             get: { state.cosmicScale },
                             set: { newVal in
@@ -219,12 +231,14 @@ struct CosmicScalePanel: View {
                                 state.cosmicScale = newVal
                             }
                         ),
-                        in: 0.0...CosmicScaleCatalog.maxScale
+                        range: 0.0...CosmicScaleCatalog.maxScale,
+                        palette: s > 0.35 ? .sky : .pink,
+                        isDark: colorScheme == .dark || state.spaceDarkness > 0.5,
+                        trackHeight: 7.5,
+                        dropletDiameter: 16
                     )
-                    .controlSize(.mini)
-                    .tint(tierAccent)
                     Text(l10n.pick("태초", "Origin", "太古"))
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -407,12 +421,11 @@ struct CosmicScalePanel: View {
         }
         .padding(12)
         .frame(width: 368)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+        .dimensionalFrostedGlass(
+            cornerRadius: 18,
+            palette: s > 0.35 ? .sky : .pink,
+            isDark: colorScheme == .dark || state.spaceDarkness > 0.5
         )
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.10), radius: 18, y: 6)
     }
 
     private func telemetryCell(label: String, value: String, sub: String, tint: Color) -> some View {
@@ -433,7 +446,7 @@ struct CosmicScalePanel: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .frostedSubcard(cornerRadius: 9, tint: tint, isDark: colorScheme == .dark || state.spaceDarkness > 0.5)
     }
 
     private func sectionHeader(icon: String, title: String, tint: Color) -> some View {

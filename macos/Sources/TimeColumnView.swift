@@ -15,8 +15,14 @@ struct TimeColumnView: View {
     private let topPad: CGFloat = 12
     private let botPad: CGFloat = 14
 
+    private var isDark: Bool { colorScheme == .dark }
+
+    private var activePalette: GlassPalette {
+        GlassPalette.forCosmic(ga: state.cosmicTimeGa, scale: state.cosmicScale, futureScenario: state.futureScenario)
+    }
+
     private var accentColor: Color {
-        colorScheme == .dark ? Color(hex: 0xF472B6) : Color(hex: 0xC2185B)
+        activePalette.deep(isDark: isDark)
     }
 
     /// Piecewise-linear Accordion mapping:
@@ -80,13 +86,18 @@ struct TimeColumnView: View {
         let l10n = state.l10n
         let lang = state.lang
         let focus = state.accordionFocus
-        let inkColor: Color = colorScheme == .dark ? Color(hex: 0xE9EDF2) : Color(hex: 0x111418)
-        let muteColor: Color = colorScheme == .dark ? Color(hex: 0x9AA4B1) : Color(hex: 0x5D6672)
-        let bgColor: Color = colorScheme == .dark ? Color(hex: 0x0E1116) : .white
+        let dark = isDark
+        let pal = activePalette
+        let inkColor: Color = dark ? Color(hex: 0xE9EDF2) : Color(hex: 0x111418)
+        let muteColor: Color = dark ? Color(hex: 0x9AA4B1) : Color(hex: 0x5D6672)
 
         VStack(spacing: 6) {
             // Header with scale ratio indicator
             HStack(spacing: 4) {
+                Circle()
+                    .fill(pal.core)
+                    .frame(width: 6, height: 6)
+                    .shadow(color: pal.glow.opacity(0.75), radius: 3)
                 Text(l10n.pick("시간 축", "TIME SCALE", "時間軸"))
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.secondary)
@@ -98,7 +109,8 @@ struct TimeColumnView: View {
                     .foregroundStyle(accentColor)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(accentColor.opacity(0.14), in: Capsule())
+                    .background(pal.core.opacity(dark ? 0.22 : 0.14), in: Capsule())
+                    .overlay(Capsule().strokeBorder(pal.highlight.opacity(dark ? 0.45 : 0.65), lineWidth: 0.7))
             }
             .padding(.horizontal, 6)
             .padding(.top, 2)
@@ -109,10 +121,10 @@ struct TimeColumnView: View {
                 let H = geo.size.height
                 let avail = max(120, H - topPad - botPad)
 
-                let ghostX: CGFloat = 4
-                let ghostW: CGFloat = 11
-                let funnelW: CGFloat = 16
-                let tickW: CGFloat = 34
+                let ghostX: CGFloat = 5
+                let ghostW: CGFloat = 12
+                let funnelW: CGFloat = 15
+                let tickW: CGFloat = 33
                 let barX: CGFloat = ghostX + ghostW + funnelW + tickW
                 let barW: CGFloat = max(56, W - barX - 18)
 
@@ -120,28 +132,31 @@ struct TimeColumnView: View {
                     Canvas { ctx, _ in
                         // ---------------------------------------------------------
                         // 1. TRUE LINEAR PROPORTION GHOST SPINE (-13.8 .. +5.0 Ga)
+                        //    Sculpted 3D Opaque Frosted Glass Column
                         // ---------------------------------------------------------
                         let gRect = CGRect(x: ghostX, y: topPad, width: ghostW, height: avail)
-                        ctx.fill(Path(roundedRect: gRect, cornerRadius: 3), with: .color(Color(hex: 0x38BDF8).opacity(0.30)))
+                        let gPath = Path(roundedRect: gRect, cornerRadius: 5.5)
 
-                        // Future (+5 .. 0)
+                        // Soft 3D elevation shadow behind true linear spine
+                        ctx.fill(
+                            Path(roundedRect: gRect.offsetBy(dx: 0.8, dy: 2.0), cornerRadius: 5.5),
+                            with: .color(Color.black.opacity(dark ? 0.42 : 0.14))
+                        )
+
                         let yLin0 = yLinear(0.0, top: topPad, height: avail)
                         let yLinEarth = yLinear(-4.56, top: topPad, height: avail)
                         let yLinPhan = yLinear(-0.5388, top: topPad, height: avail)
                         let yLinProt = yLinear(-2.50, top: topPad, height: avail)
                         let yLinArch = yLinear(-4.00, top: topPad, height: avail)
 
-                        ctx.fill(Path(CGRect(x: ghostX, y: topPad, width: ghostW, height: yLin0 - topPad)),
-                                 with: .color(Color(hex: 0xF59E0B).opacity(0.45)))
-                        // Eons on true linear spine
-                        ctx.fill(Path(CGRect(x: ghostX, y: yLin0, width: ghostW, height: max(2, yLinPhan - yLin0))),
-                                 with: .color(Color(hex: 0x7FC64E)))
-                        ctx.fill(Path(CGRect(x: ghostX, y: yLinPhan, width: ghostW, height: yLinProt - yLinPhan)),
-                                 with: .color(Color(hex: 0xF73563)))
-                        ctx.fill(Path(CGRect(x: ghostX, y: yLinProt, width: ghostW, height: yLinArch - yLinProt)),
-                                 with: .color(Color(hex: 0xF0047F)))
-                        ctx.fill(Path(CGRect(x: ghostX, y: yLinArch, width: ghostW, height: yLinEarth - yLinArch)),
-                                 with: .color(Color(hex: 0xAE027E)))
+                        var gClip = ctx
+                        gClip.clip(to: gPath)
+                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: gRect, color: Color(hex: 0x38BDF8).opacity(0.68), vertical: true, isDark: dark)
+                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: topPad, width: ghostW, height: yLin0 - topPad), color: Color(hex: 0xF59E0B).opacity(0.75), vertical: true, isDark: dark)
+                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLin0, width: ghostW, height: max(2, yLinPhan - yLin0)), color: Color(hex: 0x7FC64E), vertical: true, isDark: dark)
+                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLinPhan, width: ghostW, height: yLinProt - yLinPhan), color: Color(hex: 0xF73563), vertical: true, isDark: dark)
+                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLinProt, width: ghostW, height: yLinArch - yLinProt), color: Color(hex: 0xF0047F), vertical: true, isDark: dark)
+                        GlassCanvas.drawFrostedEraBand(ctx: &gClip, rect: CGRect(x: ghostX, y: yLinArch, width: ghostW, height: yLinEarth - yLinArch), color: Color(hex: 0xAE027E), vertical: true, isDark: dark)
 
                         // 1-Billion-year ticks on the true linear spine
                         for ga in stride(from: -13.0, through: 5.0, by: 1.0) {
@@ -149,11 +164,12 @@ struct TimeColumnView: View {
                             var tp = Path()
                             tp.move(to: CGPoint(x: ghostX, y: ty))
                             tp.addLine(to: CGPoint(x: ghostX + (ga == 0 ? ghostW : 4), y: ty))
-                            ctx.stroke(tp, with: .color(ga == 0 ? inkColor : Color.white.opacity(0.45)), lineWidth: ga == 0 ? 1.5 : 0.7)
+                            gClip.stroke(tp, with: .color(ga == 0 ? inkColor : Color.white.opacity(0.55)), lineWidth: ga == 0 ? 1.5 : 0.7)
                         }
+                        GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: gRect, cornerRadius: 5.5, vertical: true, isDark: dark)
 
                         // ---------------------------------------------------------
-                        // 2. OPTICAL ZOOM FUNNEL RIBBON (Links True Spine -> Accordion)
+                        // 2. OPTICAL ZOOM FUNNEL RIBBON (Frosted Glass Prism Beam)
                         // ---------------------------------------------------------
                         let b = accordionBounds(for: focus)
                         let srcTop = yLinear(b.hiGa, top: topPad, height: avail)
@@ -162,9 +178,9 @@ struct TimeColumnView: View {
                         let dstBot = yAccordion(b.loGa, focus: focus, top: topPad, height: avail)
 
                         if focus != .cosmic {
-                            // Highlight bracket on true linear spine
+                            // Translucent glass focus lens bracket on true linear spine
                             let srcBox = CGRect(x: ghostX - 1.5, y: srcTop - 0.5, width: ghostW + 3, height: max(3, srcBot - srcTop + 1))
-                            ctx.stroke(Path(roundedRect: srcBox, cornerRadius: 1.5), with: .color(accentColor), lineWidth: 1.4)
+                            ctx.stroke(Path(roundedRect: srcBox, cornerRadius: 2.5), with: .color(pal.core.opacity(0.90)), lineWidth: 1.4)
 
                             var funnel = Path()
                             funnel.move(to: CGPoint(x: ghostX + ghostW + 1, y: srcTop))
@@ -172,37 +188,60 @@ struct TimeColumnView: View {
                             funnel.addLine(to: CGPoint(x: barX - 2, y: dstBot))
                             funnel.addLine(to: CGPoint(x: ghostX + ghostW + 1, y: srcBot))
                             funnel.closeSubpath()
-                            ctx.fill(funnel, with: .color(accentColor.opacity(colorScheme == .dark ? 0.14 : 0.10)))
+                            ctx.fill(
+                                funnel,
+                                with: .linearGradient(
+                                    Gradient(colors: [
+                                        pal.core.opacity(dark ? 0.22 : 0.16),
+                                        pal.highlight.opacity(dark ? 0.08 : 0.10)
+                                    ]),
+                                    startPoint: CGPoint(x: ghostX + ghostW, y: (srcTop + srcBot) * 0.5),
+                                    endPoint: CGPoint(x: barX, y: (dstTop + dstBot) * 0.5)
+                                )
+                            )
 
                             var fEdge = Path()
                             fEdge.move(to: CGPoint(x: ghostX + ghostW + 1, y: srcTop))
                             fEdge.addLine(to: CGPoint(x: barX - 2, y: dstTop))
                             fEdge.move(to: CGPoint(x: ghostX + ghostW + 1, y: srcBot))
                             fEdge.addLine(to: CGPoint(x: barX - 2, y: dstBot))
-                            ctx.stroke(fEdge, with: .color(accentColor.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                            ctx.stroke(fEdge, with: .color(pal.core.opacity(0.62)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
                         }
 
                         // ---------------------------------------------------------
-                        // 3. ACCORDION-EXPANDED MAIN VERTICAL TIMELINE BAR
+                        // 3. ACCORDION-EXPANDED MAIN VERTICAL CHRONOLOGY BAR
+                        //    Sculpted 3D Opaque Frosted Glass Column
                         // ---------------------------------------------------------
+                        let mainBarRect = CGRect(x: barX, y: topPad, width: barW, height: avail)
+                        let mainBarPath = Path(roundedRect: mainBarRect, cornerRadius: 7)
+
+                        // 3D depth cast shadow beneath the vertical chronology block
+                        ctx.fill(
+                            Path(roundedRect: mainBarRect.offsetBy(dx: 1.2, dy: 2.8), cornerRadius: 7),
+                            with: .color(Color.black.opacity(dark ? 0.45 : 0.15))
+                        )
+
+                        var barClip = ctx
+                        barClip.clip(to: mainBarPath)
+
                         func drawBand(hiGa: Double, loGa: Double, color: Color, label: String, darkText: Bool, sub: Bool = false) {
                             let y0 = yAccordion(hiGa, focus: focus, top: topPad, height: avail)
                             let y1 = yAccordion(loGa, focus: focus, top: topPad, height: avail)
                             let h = y1 - y0
                             guard h > 0.4 else { return }
                             let r = CGRect(x: barX, y: y0, width: barW, height: h)
-                            ctx.fill(Path(r), with: .color(color))
+                            GlassCanvas.drawFrostedEraBand(ctx: &barClip, rect: r, color: color, vertical: true, isDark: dark)
                             if h > 12.5 {
                                 let txtCol: Color = darkText ? Color(hex: 0x111418) : .white
                                 let fontSz: CGFloat = sub ? 9.5 : 10.5
-                                let t = Text(label).font(.system(size: fontSz, weight: darkText ? .medium : .semibold)).foregroundColor(txtCol)
-                                ctx.draw(t, at: CGPoint(x: barX + 5, y: (y0 + y1) * 0.5), anchor: .leading)
+                                let t = Text(label).font(.system(size: fontSz, weight: darkText ? .semibold : .bold)).foregroundColor(txtCol)
+                                barClip.draw(t, at: CGPoint(x: barX + 6, y: (y0 + y1) * 0.5), anchor: .leading)
                             }
                         }
 
                         // Future (+5.0 .. 0.0)
                         drawBand(hiGa: 5.0, loGa: 0.0,
-                                 color: Color(hex: 0xF59E0B).opacity(focus == .cosmic ? 0.85 : 0.55),
+                                 color: Color(hex: 0xF59E0B).opacity(focus == .cosmic ? 0.88 : 0.65),
                                  label: l10n.pick("미래 (+50억)", "Future (+5 Ga)", "未来 (+5Ga)"),
                                  darkText: true)
 
@@ -211,7 +250,7 @@ struct TimeColumnView: View {
                             for ep in CosmicCatalog.cenozoicEpochs.reversed() {
                                 drawBand(hiGa: ep.endGa, loGa: ep.startGa, color: Color(hex: ep.hex), label: ep.full(lang), darkText: ep.darkText, sub: true)
                             }
-                            drawBand(hiGa: -0.066, loGa: -0.5388, color: Color(hex: 0x7FC64E).opacity(0.8),
+                            drawBand(hiGa: -0.066, loGa: -0.5388, color: Color(hex: 0x7FC64E).opacity(0.85),
                                      label: l10n.pick("중·고생대", "Meso·Paleo", "中・古生代"), darkText: true, sub: true)
                         } else if focus == .phanerozoic {
                             for p in CosmicCatalog.phanerozoicPeriods.reversed() {
@@ -240,17 +279,20 @@ struct TimeColumnView: View {
 
                         // Pre-Earth Universe (-4.56 .. -13.8 Ga)
                         drawBand(hiGa: -4.56, loGa: -13.8,
-                                 color: Color(hex: 0x38BDF8).opacity(focus == .cosmic ? 0.85 : 0.48),
+                                 color: Color(hex: 0x38BDF8).opacity(focus == .cosmic ? 0.88 : 0.60),
                                  label: l10n.pick("우주 (-138억)", "Cosmos (-13.8Ga)", "宇宙 (-138億)"),
                                  darkText: true)
 
-                        // Accordion pleat separator zig-zags when focused!
+                        // Sculpted 3D opaque glass bevel rim over the entire vertical column
+                        GlassCanvas.drawBeveledStripFrame(ctx: &ctx, rect: mainBarRect, cornerRadius: 7, vertical: true, isDark: dark)
+
+                        // Accordion pleat separator highlights when focused
                         if focus != .cosmic {
                             for foldY in [dstTop, dstBot] {
                                 var pleat = Path()
                                 pleat.move(to: CGPoint(x: barX - 3, y: foldY))
                                 pleat.addLine(to: CGPoint(x: barX + barW + 3, y: foldY))
-                                ctx.stroke(pleat, with: .color(accentColor), lineWidth: 1.5)
+                                ctx.stroke(pleat, with: .color(pal.core.opacity(0.82)), lineWidth: 1.4)
                             }
                         }
 
@@ -258,13 +300,13 @@ struct TimeColumnView: View {
                         let y0 = yAccordion(0.0, focus: focus, top: topPad, height: avail)
                         let y320 = yAccordion(-0.320, focus: focus, top: topPad, height: avail)
                         if y320 - y0 > 10 {
-                            let bxR = barX + barW + 3
+                            let bxR = barX + barW + 3.5
                             var br = Path()
                             br.move(to: CGPoint(x: bxR, y: y0))
                             br.addLine(to: CGPoint(x: bxR + 3.5, y: y0))
                             br.addLine(to: CGPoint(x: bxR + 3.5, y: y320))
                             br.addLine(to: CGPoint(x: bxR, y: y320))
-                            ctx.stroke(br, with: .color(accentColor), lineWidth: 1.6)
+                            ctx.stroke(br, with: .color(pal.core.opacity(0.85)), lineWidth: 1.5)
                             if y320 - y0 > 54 {
                                 var rot = ctx
                                 rot.translateBy(x: bxR + 10, y: (y0 + y320) * 0.5)
@@ -304,25 +346,34 @@ struct TimeColumnView: View {
                         }
 
                         // ---------------------------------------------------------
-                        // 4. DUAL SYNCHRONIZED PLAYHEAD (True Spine + Accordion Bar)
+                        // 4. DUAL SYNCHRONIZED LIQUID-GLASS PLAYHEADS
+                        //    Sky-Blue Crystal Droplet (Linear Spine)
+                        //    + Sky/Pink Translucent 3D Liquid-Glass Bar & Droplet (Accordion)
                         // ---------------------------------------------------------
                         let pyLin = yLinear(state.cosmicTimeGa, top: topPad, height: avail)
                         let pyAcc = yAccordion(state.cosmicTimeGa, focus: focus, top: topPad, height: avail)
 
-                        // Tiny glowing dot on true linear spine
-                        let gDot = CGRect(x: ghostX + ghostW * 0.5 - 3.5, y: pyLin - 3.5, width: 7, height: 7)
-                        ctx.fill(Path(ellipseIn: gDot), with: .color(accentColor))
-                        ctx.stroke(Path(ellipseIn: gDot), with: .color(.white), lineWidth: 1.2)
+                        // Gleaming transparent sky-blue glass droplet gliding along the true-linear cosmic spine
+                        GlassCanvas.drawGlassDroplet(
+                            ctx: &ctx,
+                            center: CGPoint(x: ghostX + ghostW * 0.5, y: pyLin),
+                            radius: 5.2,
+                            palette: .sky,
+                            isDark: dark
+                        )
 
-                        // Full playhead handle on accordion bar
-                        var ph = Path()
-                        ph.move(to: CGPoint(x: barX - 5, y: pyAcc))
-                        ph.addLine(to: CGPoint(x: barX + barW + 5, y: pyAcc))
-                        ctx.stroke(ph, with: .color(inkColor), lineWidth: 2.3)
-
-                        let knob = CGRect(x: barX + barW * 0.5 - 6.5, y: pyAcc - 6.5, width: 13, height: 13)
-                        ctx.fill(Path(ellipseIn: knob), with: .color(bgColor))
-                        ctx.stroke(Path(ellipseIn: knob), with: .color(inkColor), lineWidth: 2.2)
+                        // Translucent 3D Liquid-Glass horizontal lens bar + centered crystal glass droplet
+                        GlassCanvas.drawHorizontalGlassPlayhead(
+                            ctx: &ctx,
+                            x0: barX - 6.5,
+                            x1: barX + barW + 6.5,
+                            y: pyAcc,
+                            thickness: 9.2,
+                            palette: pal,
+                            isDark: dark,
+                            dropletX: barX + barW * 0.5,
+                            dropletRadius: 7.4
+                        )
                     }
                 }
                 .contentShape(Rectangle())
@@ -348,10 +399,11 @@ struct TimeColumnView: View {
                 }
             }
 
-            // Compact Accordion Unfold Chips at bottom of left rail
+            // Compact Accordion Unfold Chips at bottom of left rail (Frosted Glass Pills)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
                 ForEach(AccordionFocus.allCases) { f in
                     let active = (state.accordionFocus == f)
+                    let chipPal: GlassPalette = (f == .cosmic) ? .sky : .pink
                     Button {
                         withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) {
                             state.accordionFocus = f
@@ -362,8 +414,24 @@ struct TimeColumnView: View {
                             .font(.system(size: 9.5, weight: active ? .bold : .medium))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                            .background(active ? accentColor : Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .padding(.vertical, 4.5)
+                            .background(
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(active
+                                              ? LinearGradient(colors: [chipPal.core.opacity(0.92), chipPal.deep(isDark: dark).opacity(0.92)], startPoint: .top, endPoint: .bottom)
+                                              : LinearGradient(colors: [dark ? Color.white.opacity(0.09) : Color.white.opacity(0.72), dark ? Color.white.opacity(0.04) : Color(hex: 0xE2E8F0).opacity(0.55)], startPoint: .top, endPoint: .bottom))
+                                    if active {
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(LinearGradient(colors: [Color.white.opacity(0.35), Color.clear], startPoint: .top, endPoint: .center))
+                                    }
+                                }
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(active ? Color.white.opacity(0.65) : Color.white.opacity(dark ? 0.16 : 0.80), lineWidth: 0.8)
+                            )
+                            .shadow(color: active ? chipPal.glow.opacity(0.35) : Color.clear, radius: 5, y: 1.5)
                             .foregroundStyle(active ? Color.white : Color.primary)
                     }
                     .buttonStyle(.plain)
@@ -373,11 +441,9 @@ struct TimeColumnView: View {
             .padding(.bottom, 2)
         }
         .frame(width: 204)
-        .padding(.vertical, 8)
-        .padding(.horizontal, 6)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.38 : 0.10), radius: 16, y: 6)
+        .padding(.vertical, 9)
+        .padding(.horizontal, 7)
+        .dimensionalFrostedGlass(cornerRadius: 18, palette: pal, isDark: dark)
     }
 
     private func triggerHapticIfCrossing(_ ga: Double) {
