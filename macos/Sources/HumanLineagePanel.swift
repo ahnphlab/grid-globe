@@ -574,14 +574,41 @@ struct HumanLineagePanel: View {
     @ViewBuilder
     private func globalChaptersSection(lang: AppLang, l10n: L10n) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 5) {
                 Text(l10n.pick("전 인류 대이주 7단계 커리큘럼", "7 Global Dispersal Chapters", "全人類大移住7ステップ学習"))
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(l10n.pick("클릭 시 비행", "Click to fly", "クリックで移動"))
-                    .font(.system(size: 8.8))
-                    .foregroundStyle(.secondary)
+                let curIdx = (HumanLineageCatalog.chapters.firstIndex(where: { $0.id == state.selectedLineageChapterId }) ?? 0) + 1
+                HStack(spacing: 4) {
+                    Button {
+                        state.stepLineageChapter(by: -1)
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .frame(width: 18, height: 18)
+                            .background(Color(hex: 0x38BDF8).opacity(0.16), in: Circle())
+                            .foregroundStyle(Color(hex: 0x38BDF8))
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.pick("이전 단계로 부드럽게 비행", "Fly smoothly to previous chapter", "前のステップへ移動"))
+
+                    Text("\(curIdx)/\(HumanLineageCatalog.chapters.count)")
+                        .font(.system(size: 8.8, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+
+                    Button {
+                        state.stepLineageChapter(by: 1)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .frame(width: 18, height: 18)
+                            .background(Color(hex: 0x38BDF8).opacity(0.16), in: Circle())
+                            .foregroundStyle(Color(hex: 0x38BDF8))
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.pick("다음 단계로 부드럽게 비행", "Fly smoothly to next chapter", "次のステップへ移動"))
+                }
             }
 
             ForEach(HumanLineageCatalog.chapters) { ch in
@@ -589,9 +616,7 @@ struct HumanLineagePanel: View {
                 let col = Color(hex: ch.accentHex)
                 VStack(alignment: .leading, spacing: 5) {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            state.focusLineageChapter(ch)
-                        }
+                        state.focusLineageChapter(ch)
                     } label: {
                         HStack(spacing: 6) {
                             Text("\(ch.number)")
@@ -763,6 +788,7 @@ private struct LiveLineageScrubberLeaf: View {
             get: { HumanLineageCatalog.sliderFromKya(clock.lineageTimeKya) },
             set: { val in
                 state.lineagePlaying = false
+                state.renderer?.cancelLineageTimeAnimation()
                 let kya = HumanLineageCatalog.kyaFromSlider(val)
                 clock.setKya(kya)
                 state.lineageTimeKya = kya

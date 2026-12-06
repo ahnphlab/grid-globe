@@ -242,6 +242,7 @@ final class AppState: ObservableObject {
     @Published var lineageTimeKya: Double = 0.0 {
         didSet {
             if !(renderer?.isSyncingToState ?? false) {
+                renderer?.cancelLineageTimeAnimation()
                 playheadClock.setKya(lineageTimeKya)
                 renderer?.syncLiveFromState()
             }
@@ -264,7 +265,7 @@ final class AppState: ObservableObject {
         didSet { renderer?.rebuildLineageGeometry(); renderer?.markDirty() }
     }
     @Published var selectedLineageNodeId: String? = "fam_seoul" {
-        didSet { renderer?.rebuildLineageGeometry(); renderer?.markDirty() }
+        didSet { renderer?.rebuildLineageNodesOnly(); renderer?.markDirty() }
     }
     @Published var selectedLineageChapterId: String = "ch5_eastasia"
     var lineageLabels: [LineageScreenLabel] {
@@ -748,30 +749,37 @@ final class AppState: ObservableObject {
         lineagePlaying = false
         if cosmicScale > 0.05 { renderer?.animateCosmicScale(to: 0.0) }
         if abs(cosmicTimeGa) > 0.005 { cosmicTimeGa = 0.0; timeMa = 0.0 }
-        if jumpTime {
-            lineageTimeKya = max(0.0, node.ageKya - 0.5)
-        } else if lineageTimeKya > node.ageKya {
-            // Make sure the clicked node is already revealed on the timeline!
-            lineageTimeKya = max(0.0, node.ageKya - 0.5)
-        }
         let zr: Double = node.isConvergenceStar ? 0.56 : (node.isFamily ? 0.64 : 0.72)
-        renderer?.flyTo(lon: node.lon, lat: node.lat, targetZoomRatio: zr)
+        let dur = renderer?.flyTo(lon: node.lon, lat: node.lat, targetZoomRatio: zr) ?? 1.1
+        let targetKya = max(0.0, node.ageKya - 0.5)
+        if jumpTime || playheadClock.lineageTimeKya > node.ageKya {
+            renderer?.animateLineageTime(to: targetKya, duration: dur)
+        }
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
     func focusLineageChapter(_ chapter: LineageChapter) {
         selectedLineageChapterId = chapter.id
+        if let leadNode = HumanLineageCatalog.nodes.first(where: { $0.chapterId == chapter.id }) {
+            selectedLineageNodeId = leadNode.id
+        }
         if mode != .drift { mode = .drift }
         playing = false
         cosmicJourney = .none
         lineagePlaying = false
         if cosmicScale > 0.05 { renderer?.animateCosmicScale(to: 0.0) }
         if abs(cosmicTimeGa) > 0.005 { cosmicTimeGa = 0.0; timeMa = 0.0 }
-        if lineageTimeKya > chapter.targetKya {
-            lineageTimeKya = chapter.targetKya
-        }
-        renderer?.flyTo(lon: chapter.focusLon, lat: chapter.focusLat, targetZoomRatio: chapter.focusZoom)
+        let dur = renderer?.flyTo(lon: chapter.focusLon, lat: chapter.focusLat, targetZoomRatio: chapter.focusZoom) ?? 1.25
+        renderer?.animateLineageTime(to: chapter.targetKya, duration: dur)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    func stepLineageChapter(by delta: Int) {
+        let all = HumanLineageCatalog.chapters
+        guard !all.isEmpty else { return }
+        let curIdx = all.firstIndex(where: { $0.id == selectedLineageChapterId }) ?? 0
+        let nextIdx = (curIdx + delta + all.count) % all.count
+        focusLineageChapter(all[nextIdx])
     }
 
     func focusLineageCamera(lon: Double, lat: Double, zoom: Double) {
