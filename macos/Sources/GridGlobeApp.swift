@@ -68,6 +68,33 @@ struct GridGlobeApp: App {
                     .keyboardShortcut(.space, modifiers: [])
                     .disabled(state.mode != .drift)
 
+                Button(state.l10n.pick("태초 → 현재 지구 생성 하강", "Big Bang → Earth Genesis Descent", "太古→現在 形成降下")) {
+                    state.toggleGenesisDescent()
+                }
+                .keyboardShortcut(.space, modifiers: .shift)
+                .disabled(state.mode != .drift)
+
+                Button(state.l10n.pick("지구 → 우주 끝(태초) 역행", "Rewind Outward to Big Bang", "地球→宇宙の果てへ遡る")) {
+                    state.startCosmicRewind()
+                }
+                .disabled(state.mode != .drift)
+
+                Button(state.l10n.pick("지구로 즉시 복귀", "Return to Earth", "地球へ戻る")) {
+                    state.returnToEarth()
+                }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(state.mode != .drift)
+
+                Menu(state.l10n.pick("우주 스케일 이동", "Jump to Cosmic Scale", "宇宙スケール移動")) {
+                    ForEach(CosmicScaleCatalog.tiers) { tier in
+                        Button("\(tier.id + 1). \(tier.name(state.lang))") {
+                            state.jumpToScaleTier(tier.id)
+                        }
+                        .keyboardShortcut(KeyEquivalent(Character("\(tier.id + 1)")), modifiers: .option)
+                    }
+                }
+                .disabled(state.mode != .drift)
+
                 Button(state.l10n.restart) { state.restartPangaea() }
                     .keyboardShortcut("r", modifiers: .command)
                     .disabled(state.mode != .drift)
@@ -83,6 +110,11 @@ struct GridGlobeApp: App {
                         }
                     }
                 }
+
+                Divider()
+
+                Toggle(state.l10n.pick("우주 3D 천체 라벨", "Cosmic 3D Labels", "宇宙3D天体ラベル"), isOn: $state.showCosmicLabels)
+                Toggle(state.l10n.pick("축소 시 생성 시대 연동", "Link Zoom-Out to Formation Era", "縮小時に形成時代を連動"), isOn: $state.cosmicGenesisLinked)
 
                 Divider()
 

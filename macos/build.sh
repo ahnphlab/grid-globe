@@ -83,12 +83,15 @@ swiftc \
     -framework UniformTypeIdentifiers \
     "$SCRIPT_DIR/Sources/Localization.swift" \
     "$SCRIPT_DIR/Sources/CosmicTimelineData.swift" \
+    "$SCRIPT_DIR/Sources/CosmicScaleData.swift" \
     "$SCRIPT_DIR/Sources/DataModels.swift" \
     "$SCRIPT_DIR/Sources/AppState.swift" \
+    "$SCRIPT_DIR/Sources/CosmicSceneRenderer.swift" \
     "$SCRIPT_DIR/Sources/MetalGlobeRenderer.swift" \
     "$SCRIPT_DIR/Sources/MetalGlobeView.swift" \
     "$SCRIPT_DIR/Sources/TimeColumnView.swift" \
     "$SCRIPT_DIR/Sources/CosmicTimelineView.swift" \
+    "$SCRIPT_DIR/Sources/CosmicScalePanel.swift" \
     "$SCRIPT_DIR/Sources/EraFaunaView.swift" \
     "$SCRIPT_DIR/Sources/InspectorView.swift" \
     "$SCRIPT_DIR/Sources/MapsGalleryView.swift" \

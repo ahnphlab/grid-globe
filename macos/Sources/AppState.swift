@@ -60,9 +60,50 @@ final class AppState: ObservableObject {
     @Published var showCosmicTimeline: Bool = true {
         didSet { renderer?.markDirty() }
     }
+    @Published var rightPanelTab: RightPanelTab = .timeline
     @Published var showPanorama: Bool = false
     @Published var selectedEraDetail: EraSpecimen? = nil
     @Published var hoveredMilestoneId: String? = nil
+
+    // Multi-Scale Cosmic Zoom & Genesis Descent (s in 0.0 [Earth] .. 8.0 [Observable Universe Edge / Big Bang])
+    @Published var cosmicScale: Double = 0.0 {
+        didSet {
+            if cosmicScale > 0.08 {
+                hoveredCapital = nil
+            }
+            if cosmicScale > 0.35 && oldValue <= 0.35 && rightPanelTab != .astronomy {
+                rightPanelTab = .astronomy
+            } else if cosmicScale <= 0.12 && oldValue > 0.12 && rightPanelTab != .timeline && cosmicJourney == .none {
+                rightPanelTab = .timeline
+            }
+            if cosmicGenesisLinked && cosmicScale > 0.04 {
+                let targetGa = CosmicScaleCatalog.genesisTimeGa(forScale: cosmicScale)
+                if abs(cosmicTimeGa - targetGa) > 1e-4 {
+                    cosmicTimeGa = targetGa
+                }
+            }
+            renderer?.markDirty()
+        }
+    }
+    @Published var cosmicGenesisLinked: Bool = true {
+        didSet {
+            if cosmicGenesisLinked && cosmicScale > 0.04 {
+                cosmicTimeGa = CosmicScaleCatalog.genesisTimeGa(forScale: cosmicScale)
+            } else if !cosmicGenesisLinked && cosmicScale > 0.04 {
+                // Present Universe snapshot
+                cosmicTimeGa = 0.0
+                timeMa = 0.0
+            }
+            renderer?.markDirty()
+        }
+    }
+    @Published var cosmicJourney: CosmicJourneyDirection = .none {
+        didSet { renderer?.markDirty() }
+    }
+    @Published var cosmicLabels: [CosmicScreenLabel] = []
+    @Published var showCosmicLabels: Bool = true {
+        didSet { renderer?.markDirty() }
+    }
 
     @Published var playing: Bool = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     @Published var speed: Double = 1.0
@@ -97,7 +138,26 @@ final class AppState: ObservableObject {
     var l10n: L10n { L10n(lang: lang) }
 
     var isVerifiedPlateRange: Bool {
-        mode == .globe || (cosmicTimeGa >= -0.3205 && cosmicTimeGa <= 0.0005)
+        mode == .globe || (cosmicScale < 0.36 && cosmicTimeGa >= -0.3205 && cosmicTimeGa <= 0.0005)
+    }
+
+    var isInCosmicZoom: Bool {
+        mode == .drift && cosmicScale > 0.08
+    }
+
+    var activeScaleTierIndex: Int {
+        CosmicScaleCatalog.activeTierIndex(forScale: mode == .drift ? cosmicScale : 0.0)
+    }
+
+    var activeScaleTier: CosmicScaleTierInfo {
+        CosmicScaleCatalog.tiers[activeScaleTierIndex]
+    }
+
+    /// 0.0 on Earth (respects light/dark mode), smoothly transitioning to 1.0 deep cosmic dark when zooming past s > 0.45
+    var spaceDarkness: Double {
+        guard mode == .drift else { return 0.0 }
+        let t = max(0.0, min(1.0, (cosmicScale - 0.35) / 0.55))
+        return t * t * (3.0 - 2.0 * t)
     }
 
     var cosmicMood: CosmicVisualMood {
@@ -127,8 +187,18 @@ final class AppState: ObservableObject {
     }
 
     func togglePlay() {
+        if cosmicJourney != .none {
+            cosmicJourney = .none
+            return
+        }
+        if cosmicScale > 0.35 {
+            toggleGenesisDescent()
+            return
+        }
         if !playing {
             if !isVerifiedPlateRange || timeMa <= 0.05 {
+                cosmicScale = 0.0
+                renderer?.snapToEarthCamera()
                 cosmicTimeGa = -0.320
                 timeMa = GeoCatalog.maxT
                 accordionFocus = .phanerozoic
@@ -139,6 +209,9 @@ final class AppState: ObservableObject {
     }
 
     func restartPangaea() {
+        cosmicJourney = .none
+        cosmicScale = 0.0
+        renderer?.snapToEarthCamera()
         cosmicTimeGa = -0.320
         timeMa = GeoCatalog.maxT
         accordionFocus = .phanerozoic
@@ -146,12 +219,83 @@ final class AppState: ObservableObject {
         renderer?.markDirty()
     }
 
+    func jumpToScaleTier(_ tierIndex: Int) {
+        let idx = max(0, min(CosmicScaleCatalog.tiers.count - 1, tierIndex))
+        let anchor = CosmicScaleCatalog.tiers[idx].sAnchor
+        cosmicJourney = .none
+        playing = false
+        if mode != .drift { mode = .drift }
+        if idx == 0 {
+            returnToEarth()
+        } else {
+            rightPanelTab = .astronomy
+            showCosmicTimeline = true
+            renderer?.animateCosmicScale(to: anchor)
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
+    }
+
+    func returnToEarth() {
+        cosmicJourney = .none
+        renderer?.animateCosmicScale(to: 0.0)
+        if cosmicGenesisLinked {
+            cosmicTimeGa = 0.0
+            timeMa = 0.0
+        }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    func startGenesisDescent() {
+        if mode != .drift { mode = .drift }
+        playing = false
+        cosmicGenesisLinked = true
+        rightPanelTab = .astronomy
+        showCosmicTimeline = true
+        if cosmicScale < 0.8 {
+            cosmicScale = CosmicScaleCatalog.maxScale
+            cosmicTimeGa = -13.80
+        }
+        renderer?.cancelScaleAnimation()
+        cosmicJourney = .descentToEarth
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+    }
+
+    func startCosmicRewind() {
+        if mode != .drift { mode = .drift }
+        playing = false
+        cosmicGenesisLinked = true
+        rightPanelTab = .astronomy
+        showCosmicTimeline = true
+        if cosmicScale > 7.6 {
+            cosmicScale = 0.0
+            cosmicTimeGa = 0.0
+            timeMa = 0.0
+        }
+        renderer?.cancelScaleAnimation()
+        cosmicJourney = .rewindToBigBang
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+    }
+
+    func toggleGenesisDescent() {
+        if cosmicJourney == .descentToEarth {
+            cosmicJourney = .none
+        } else {
+            startGenesisDescent()
+        }
+    }
+
     func selectCosmicTime(_ ga: Double, pausePlayback: Bool = true, autoAccordion: Bool = false) {
-        if pausePlayback { playing = false }
+        if pausePlayback {
+            playing = false
+            cosmicJourney = .none
+        }
         let clamped = max(CosmicCatalog.minGa, min(CosmicCatalog.maxGa, ga))
         cosmicTimeGa = clamped
         if clamped >= -0.3205 && clamped <= 0.0005 {
             timeMa = max(0, min(GeoCatalog.maxT, -clamped * 1000.0))
+            if cosmicScale > 0.35 && cosmicGenesisLinked {
+                renderer?.animateCosmicScale(to: 0.0)
+            }
         } else {
             hoveredCapital = nil
         }
@@ -175,6 +319,7 @@ final class AppState: ObservableObject {
 
     func stepTime(by deltaMa: Double) {
         playing = false
+        cosmicJourney = .none
         if isVerifiedPlateRange {
             let nextMa = max(0, min(GeoCatalog.maxT, timeMa.rounded() + deltaMa))
             timeMa = nextMa
@@ -207,6 +352,11 @@ final class AppState: ObservableObject {
     }
 
     func focusCapital(index i: Int) {
+        cosmicJourney = .none
+        if cosmicScale > 0.05 {
+            cosmicScale = 0.0
+            renderer?.snapToEarthCamera()
+        }
         if mode == .drift && !isVerifiedPlateRange {
             selectCosmicTime(0.0)
         }
@@ -224,7 +374,14 @@ final class AppState: ObservableObject {
               let image = renderer.renderHighResSnapshot(width: 2560, height: 1600) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        let tag = mode == .drift ? "grid-globe-\(CosmicCatalog.shortGaTag(cosmicTimeGa).replacingOccurrences(of: " ", with: ""))" : "globe-\(globeResolution.rawValue)"
+        let tag: String
+        if mode == .drift && cosmicScale > 0.35 {
+            tag = "grid-globe-cosmic-tier\(activeScaleTierIndex)"
+        } else if mode == .drift {
+            tag = "grid-globe-\(CosmicCatalog.shortGaTag(cosmicTimeGa).replacingOccurrences(of: " ", with: ""))"
+        } else {
+            tag = "globe-\(globeResolution.rawValue)"
+        }
         panel.nameFieldStringValue = "\(tag).png"
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url,

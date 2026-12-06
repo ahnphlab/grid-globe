@@ -14,7 +14,8 @@ struct UniformsGPU {
     var params: SIMD4<Float>
     var params2: SIMD4<Float>
     var viewport: SIMD4<Float>
-    var cosmic: SIMD4<Float> // x=moodId, y=moodIntensity, z=cosmicTimeGa, w=centerOffsetNDC
+    var cosmic: SIMD4<Float>     // x=moodId, y=moodIntensity, z=cosmicTimeGa, w=centerOffsetNDC
+    var cosmicZoom: SIMD4<Float> // x=cosmicScale, y=genesisLinked, z=spaceDarkness, w=earthFade
 }
 
 struct SphereVertexGPU {
@@ -52,6 +53,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var linePipeline: MTLRenderPipelineState!
     private var dotPipeline: MTLRenderPipelineState!
     private var flagPipeline: MTLRenderPipelineState!
+    private var cosmicLayer: CosmicSceneLayer!
 
     private var depthReadWrite: MTLDepthStencilState!
     private var depthReadOnly: MTLDepthStencilState!
@@ -99,6 +101,9 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     var isDragging: Bool = false
     private var targetLon: Double?
     private var targetLat: Double?
+    private var targetCosmicScale: Double?
+    private var lastTierHaptic: Int = 0
+    private var lastLabelPublishTime: CFTimeInterval = 0
     // Smooth horizontal optical centering offset in NDC (-1..+1)
     private var currentOffsetNDC: Float = 0.0
 
@@ -132,6 +137,30 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
     func markDirty() { dirty = true }
 
+    func animateCosmicScale(to target: Double) {
+        targetCosmicScale = max(0.0, min(CosmicScaleCatalog.maxScale, target))
+        if target > 0.35 {
+            zoomRatio = 1.38
+            if abs(latDeg) < 20.0 {
+                targetLat = 27.0
+                targetLon = lonDeg
+            }
+        }
+        markDirty()
+    }
+
+    func cancelScaleAnimation() {
+        targetCosmicScale = nil
+    }
+
+    func snapToEarthCamera() {
+        targetCosmicScale = nil
+        zoomRatio = 1.0
+        dist = max(1.35, min(fitDist * 1.45, fitDist))
+        state.cosmicLabels = []
+        markDirty()
+    }
+
     func flyTo(lon: Double, lat: Double) {
         let diff = ((lon - lonDeg).truncatingRemainder(dividingBy: 360.0) + 540.0).truncatingRemainder(dividingBy: 360.0) - 180.0
         targetLon = lonDeg + diff
@@ -148,14 +177,56 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     func zoom(factor: Double) {
-        dist = max(1.35, min(fitDist * 1.6, dist * factor))
+        let maxEarthDist = fitDist * 1.45
+
+        // Continuous seamless Earth <-> Observable Universe cosmic zoom in Drift mode!
+        if state.mode == .drift {
+            targetCosmicScale = nil
+            if state.cosmicJourney != .none {
+                state.cosmicJourney = .none
+            }
+
+            if state.cosmicScale > 0.0001 || (factor > 1.0 && dist >= maxEarthDist - 0.01) {
+                let deltaS = log(max(0.2, min(5.0, factor))) * 1.45
+                let nextS = state.cosmicScale + deltaS
+                if nextS <= 0.0 {
+                    state.cosmicScale = 0.0
+                    dist = max(1.35, min(maxEarthDist, maxEarthDist * exp(nextS / 1.45)))
+                    zoomRatio = dist / max(0.001, fitDist)
+                    state.cosmicLabels = []
+                } else {
+                    let clampedS = min(CosmicScaleCatalog.maxScale, nextS)
+                    let prevTier = CosmicScaleCatalog.activeTierIndex(forScale: state.cosmicScale)
+                    let newTier = CosmicScaleCatalog.activeTierIndex(forScale: clampedS)
+                    state.cosmicScale = clampedS
+                    dist = maxEarthDist
+                    zoomRatio = 1.45
+                    if newTier != prevTier && newTier != lastTierHaptic {
+                        lastTierHaptic = newTier
+                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                        if prevTier == 0 && newTier >= 1 && abs(latDeg) < 20.0 && !isDragging {
+                            targetLat = 26.0
+                            targetLon = lonDeg
+                        }
+                    }
+                }
+                markDirty()
+                return
+            }
+        }
+
+        dist = max(1.35, min(maxEarthDist, dist * factor))
         zoomRatio = dist / max(0.001, fitDist)
         markDirty()
     }
 
     func resetZoomOrZoomIn() {
+        if state.mode == .drift && state.cosmicScale > 0.2 {
+            state.returnToEarth()
+            return
+        }
         zoomRatio = (zoomRatio < 0.72) ? 1.0 : 0.56
-        dist = max(1.35, min(fitDist * 1.6, fitDist * zoomRatio))
+        dist = max(1.35, min(fitDist * 1.45, fitDist * zoomRatio))
         markDirty()
     }
 
@@ -218,6 +289,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         linePipeline  = try makePipe(vert: "lineVert",  frag: "lineFrag",  vd: lvd, blend: true)
         dotPipeline   = try makePipe(vert: "dotVert",   frag: "dotFrag",   vd: dvd, blend: true)
         flagPipeline  = try makePipe(vert: "flagVert",  frag: "flagFrag",  vd: nil, blend: true)
+        cosmicLayer   = try CosmicSceneLayer(device: device, library: lib)
     }
 
     private func buildDepthStates() {
@@ -448,7 +520,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     private func viewProjMatrix(aspect: Float, offsetNDC: Float) -> simd_float4x4 {
-        var proj = perspectiveRH(fovY: fovYRad, aspect: aspect, near: 0.1, far: 100.0)
+        var proj = perspectiveRH(fovY: fovYRad, aspect: aspect, near: 0.08, far: 260.0)
         // Asymmetric frustum horizontal shift in NDC (columns[2].x is negated because z_clip = -z_eye)
         proj.columns.2.x = -offsetNDC
         let view = translationMatrix(SIMD3<Float>(0, 0, Float(-dist)))
@@ -456,7 +528,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     func pickCapital(at viewPt: CGPoint, in viewSize: CGSize) -> Int? {
-        guard state.showCapitals, state.isVerifiedPlateRange, viewSize.width > 0, viewSize.height > 0 else { return nil }
+        guard state.showCapitals, state.isVerifiedPlateRange, state.cosmicScale < 0.08, viewSize.width > 0, viewSize.height > 0 else { return nil }
         let aspect = Float(viewSize.width / viewSize.height)
         let model = modelMatrix()
         let vp = viewProjMatrix(aspect: aspect, offsetNDC: currentOffsetNDC)
@@ -521,7 +593,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let openW = (state.mode == .drift && state.showCosmicTimeline) ? max(300.0, wPt - 614.0) : wPt
         let effectiveAspect = Double(min(openW, wPt) / max(1.0, hPt))
         fitDist = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, effectiveAspect)
-        dist = max(1.35, min(fitDist * 1.6, fitDist * zoomRatio))
+        dist = max(1.35, min(fitDist * 1.45, fitDist * zoomRatio))
         markDirty()
     }
 
@@ -543,12 +615,71 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let desiredOff = targetOffsetNDC(viewWidthPt: view.bounds.width)
         currentOffsetNDC += (desiredOff - currentOffsetNDC) * Float(min(1.0, dt * 9.0))
 
+        // Smooth cosmic scale animation (tier jump / return to Earth)
+        if let ts = targetCosmicScale {
+            let diff = ts - state.cosmicScale
+            if abs(diff) < 0.004 || reduceMotion {
+                state.cosmicScale = ts
+                targetCosmicScale = nil
+                if ts <= 0.001 {
+                    zoomRatio = 1.0
+                    state.cosmicLabels = []
+                }
+            } else {
+                state.cosmicScale += diff * min(1.0, dt * 5.8)
+            }
+        }
+
+        // Cosmic Genesis Descent (Big Bang -> Present Earth) or Cosmic Rewind (Earth -> Big Bang)
+        if state.mode == .drift && state.cosmicJourney != .none {
+            let s = state.cosmicScale
+            // Slower lyrical pacing near Big Bang (s>7) and Earth-Solar Birth (s<2.2)
+            let pace: Double = (s > 7.0 || s < 2.2) ? 0.25 : 0.36
+            if state.cosmicJourney == .descentToEarth {
+                let nextS = s - pace * state.speed * dt
+                if nextS <= 0.0 {
+                    state.cosmicScale = 0.0
+                    state.cosmicJourney = .none
+                    zoomRatio = 1.0
+                    state.cosmicLabels = []
+                    // Seamless cinematic handoff into verified 320 Ma -> 0 Ma PALEOMAP continental drift!
+                    state.cosmicTimeGa = -0.320
+                    state.timeMa = GeoCatalog.maxT
+                    state.accordionFocus = .phanerozoic
+                    state.playing = true
+                } else {
+                    state.cosmicScale = nextS
+                    zoomRatio = 1.45
+                    if !isDragging && !reduceMotion {
+                        lonDeg += dt * 5.2
+                        latDeg += (27.0 - latDeg) * min(1.0, dt * 1.4)
+                    }
+                }
+            } else if state.cosmicJourney == .rewindToBigBang {
+                let nextS = s + pace * state.speed * dt
+                if nextS >= CosmicScaleCatalog.maxScale {
+                    state.cosmicScale = CosmicScaleCatalog.maxScale
+                    state.cosmicJourney = .none
+                } else {
+                    state.cosmicScale = nextS
+                    zoomRatio = 1.45
+                    if !isDragging && !reduceMotion {
+                        lonDeg -= dt * 4.2
+                        latDeg += (27.0 - latDeg) * min(1.0, dt * 1.4)
+                    }
+                }
+            }
+        }
+
         // Adjust fit distance smoothly when right panel opens/closes
         let wPt = view.bounds.width, hPt = max(1.0, view.bounds.height)
         let openW = (state.mode == .drift && state.showCosmicTimeline) ? max(300.0, wPt - 614.0) : wPt
         let desiredFit = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, Double(openW / hPt))
         fitDist += (desiredFit - fitDist) * min(1.0, dt * 8.0)
-        dist = max(1.35, min(fitDist * 1.6, fitDist * zoomRatio))
+        if state.mode == .drift && state.cosmicScale > 0.02 {
+            zoomRatio += (1.45 - zoomRatio) * min(1.0, dt * 6.0)
+        }
+        dist = max(1.35, min(fitDist * 1.45, fitDist * zoomRatio))
 
         if state.mode == .drift && state.playing && state.isVerifiedPlateRange {
             let nextT = state.timeMa - 15.0 * state.speed * dt
@@ -577,9 +708,10 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             } else {
                 velLon = 0; velLat = 0
             }
-            let cosmicSlowSpin = (state.mode == .drift && !state.isVerifiedPlateRange && !reduceMotion)
-            if ((state.autoRotate && state.hoveredCapital == nil && abs(velLon) < 0.02) || cosmicSlowSpin) && !reduceMotion {
-                lonDeg += dt * (cosmicSlowSpin ? 4.5 : 7.2)
+            let inSpace = (state.mode == .drift && state.cosmicScale > 0.25)
+            let cosmicSlowSpin = (state.mode == .drift && (!state.isVerifiedPlateRange || inSpace) && !reduceMotion)
+            if ((state.autoRotate && state.hoveredCapital == nil && abs(velLon) < 0.02) || cosmicSlowSpin) && !reduceMotion && state.cosmicJourney == .none {
+                lonDeg += dt * (inSpace ? 3.2 : (cosmicSlowSpin ? 4.5 : 7.2))
             }
         }
 
@@ -589,58 +721,90 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
         let size = view.drawableSize
         let scale = Float(view.window?.backingScaleFactor ?? 2.0)
-        encodeScene(commandBuffer: cmd, rpd: rpd, drawableSize: size, scale: scale, offsetNDC: currentOffsetNDC)
+        let shouldPublishLabels = (now - lastLabelPublishTime) > (1.0 / 24.0)
+        let labels = encodeScene(commandBuffer: cmd,
+                                 rpd: rpd,
+                                 drawableSize: size,
+                                 viewSizePt: view.bounds.size,
+                                 scale: scale,
+                                 offsetNDC: currentOffsetNDC,
+                                 collectLabels: shouldPublishLabels && state.showCosmicLabels)
         cmd.present(drawable)
         cmd.commit()
+
+        if shouldPublishLabels {
+            lastLabelPublishTime = now
+            if state.mode == .drift && state.cosmicScale > 0.35 && state.showCosmicLabels {
+                state.cosmicLabels = labels
+            } else if !state.cosmicLabels.isEmpty {
+                state.cosmicLabels = []
+            }
+        }
         dirty = false
     }
 
+    @discardableResult
     private func encodeScene(commandBuffer: MTLCommandBuffer,
                              rpd: MTLRenderPassDescriptor,
                              drawableSize: CGSize,
+                             viewSizePt: CGSize,
                              scale: Float,
-                             offsetNDC: Float) {
+                             offsetNDC: Float,
+                             collectLabels: Bool) -> [CosmicScreenLabel] {
         let w = Float(drawableSize.width), h = Float(drawableSize.height)
-        guard w > 0, h > 0 else { return }
+        guard w > 0, h > 0 else { return [] }
         let aspect = w / h
 
         let isDrift = (state.mode == .drift)
+        let s = isDrift ? state.cosmicScale : 0.0
         let mood = state.cosmicMood
-        let verified = (mood == .verifiedPlate)
+        let verified = (mood == .verifiedPlate) && (s < 0.36)
         let activeT = isDrift ? state.timeMa : 0.0
         if isDrift && verified { syncDriftFrames(t: activeT) }
         if verified { syncCapitalBuffers(t: activeT) }
 
-        let model = modelMatrix()
+        // Earth shrinks smoothly as we zoom out into Tier 1 (Earth-Moon & Theia) and fades cleanly before Tier 2
+        let earthScale: Float = (s <= 0.005) ? 1.0 : Float(pow(0.24, min(1.55, s)))
+        let earthFade: Float = {
+            if s <= 1.15 { return 1.0 }
+            let t = max(0.0, min(1.0, (s - 1.15) / 0.36))
+            return Float(1.0 - t * t * (3.0 - 2.0 * t))
+        }()
+
+        let rotModel = modelMatrix()
+        let earthModel = (s <= 0.005) ? rotModel : (rotModel * uniformScale(earthScale))
         let vp = viewProjMatrix(aspect: aspect, offsetNDC: offsetNDC)
         let fFrac: Float = (isDrift && verified) ? Float(activeT - floor(activeT)) : 0.0
         let cw: Float = (isDrift && verified) ? Float(min(1.0, activeT / 2.0)) : 0.0
 
         var uniforms = UniformsGPU(
-            mvp: vp * model,
-            model: model,
-            invModel: model.transpose,
+            mvp: vp * earthModel,
+            model: earthModel,
+            invModel: rotModel.transpose,
             viewProj: vp,
             cameraPos: SIMD4<Float>(0, 0, Float(dist), scale),
             sunDir: SIMD4<Float>(sunDirWorld, Float(cloudTime)),
             params: SIMD4<Float>(fFrac, cw, state.cloudPreset.coverage, isDarkAppearance ? 1.0 : 0.0),
             params2: SIMD4<Float>(state.atmosphereOn ? 1.0 : 0.0, aspect, tan(fovYRad * 0.5), Float(animTime)),
             viewport: SIMD4<Float>(w, h, (isDrift ? 10.5 : 11.5) * scale, 42.0 * scale),
-            cosmic: SIMD4<Float>(Float(mood.rawValue), 1.0, Float(state.cosmicTimeGa), offsetNDC)
+            cosmic: SIMD4<Float>(Float(mood.rawValue), 1.0, Float(state.cosmicTimeGa), offsetNDC),
+            cosmicZoom: SIMD4<Float>(Float(s), state.cosmicGenesisLinked ? 1.0 : 0.0, Float(state.spaceDarkness), earthFade)
         )
 
-        guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: rpd) else { return }
+        guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: rpd) else { return [] }
         enc.setFrontFacing(.counterClockwise)
 
-        // 1. Sky / Nebula / Red Giant Backdrop
+        // 1. Sky / Observatory Deep Space / Nebula / Red Giant Backdrop
         enc.setRenderPipelineState(skyPipeline)
         enc.setDepthStencilState(depthAlwaysNoWrite)
         enc.setCullMode(.none)
         enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
-        // 2. Globe Surface (skipped in pre-Earth cosmic nebula era)
-        if mood != .preEarthCosmic {
+        let drawEarth = (earthFade > 0.02) && (mood != .preEarthCosmic || s > 0.35)
+
+        // 2. Globe Surface (skipped in flat pre-Earth cosmic era or when zoomed beyond Earth-Moon tier)
+        if drawEarth && mood != .preEarthCosmic {
             enc.setRenderPipelineState(globePipeline)
             enc.setDepthStencilState(depthReadWrite)
             enc.setCullMode(.back)
@@ -659,7 +823,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         }
 
         // 3. Vector overlays (only on verified plate range + graticule)
-        if mood != .preEarthCosmic {
+        if drawEarth && mood != .preEarthCosmic && s < 0.40 {
             enc.setRenderPipelineState(linePipeline)
             enc.setDepthStencilState(depthReadOnly)
             enc.setCullMode(.none)
@@ -705,7 +869,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         }
 
         // 4. Floating Volumetric-Lit Planetary Clouds
-        if state.cloudPreset != .off && mood != .preEarthCosmic && mood != .redGiantMerger {
+        if drawEarth && state.cloudPreset != .off && mood != .preEarthCosmic && mood != .redGiantMerger && s < 1.15 {
             enc.setRenderPipelineState(cloudPipeline)
             enc.setDepthStencilState(depthReadOnly)
             enc.setCullMode(.back)
@@ -716,7 +880,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         }
 
         // 5. Physical Rayleigh + Mie Atmospheric Scattering Shell
-        if state.atmosphereOn && mood != .preEarthCosmic {
+        if drawEarth && state.atmosphereOn && mood != .preEarthCosmic {
             enc.setRenderPipelineState(atmoPipeline)
             enc.setDepthStencilState(depthAlwaysNoWrite)
             enc.setCullMode(.front)
@@ -726,8 +890,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // 6. Capital Dots & 7. Planted Flags (verified range only)
-        if verified && state.showCapitals {
+        // 6. Capital Dots & 7. Planted Flags (verified Earth range only)
+        if verified && state.showCapitals && s < 0.14 {
             enc.setRenderPipelineState(dotPipeline)
             enc.setDepthStencilState(depthAlwaysNoWrite)
             enc.setCullMode(.none)
@@ -746,7 +910,30 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
+        // 8. Multi-Scale Cosmic Zoom Tiers (1..7: Earth-Moon -> Solar System -> Gaia Stars -> Milky Way -> Laniakea -> Cosmic Web -> CMB / Big Bang)
+        var projectedLabels: [CosmicScreenLabel] = []
+        if isDrift && s > 0.08 {
+            projectedLabels = cosmicLayer.encodeCosmicTiers(
+                enc: enc,
+                uniforms: &uniforms,
+                viewProj: vp,
+                orbitRot: rotModel,
+                sphereVB: sphereVB,
+                sphereIB: sphereIB,
+                sphereIndexCount: sphereIndexCount,
+                depthRW: depthReadWrite,
+                depthRO: depthReadOnly,
+                depthNoZ: depthAlwaysNoWrite,
+                cosmicScale: s,
+                genesisLinked: state.cosmicGenesisLinked,
+                animTime: Float(animTime),
+                lang: state.lang,
+                viewSize: collectLabels ? viewSizePt : .zero
+            )
+        }
+
         enc.endEncoding()
+        return projectedLabels
     }
 
     func renderHighResSnapshot(width: Int, height: Int) -> NSImage? {
@@ -767,8 +954,9 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         rpd.colorAttachments[0].loadAction = .clear; rpd.colorAttachments[0].storeAction = .multisampleResolve
         rpd.depthAttachment.texture = depthTex; rpd.depthAttachment.loadAction = .clear; rpd.depthAttachment.storeAction = .dontCare; rpd.depthAttachment.clearDepth = 1.0
 
-        // Center globe cleanly for standalone PNG exports!
-        encodeScene(commandBuffer: cmd, rpd: rpd, drawableSize: CGSize(width: width, height: height), scale: 2.0, offsetNDC: 0.0)
+        // Center globe/universe cleanly for standalone PNG exports!
+        encodeScene(commandBuffer: cmd, rpd: rpd, drawableSize: CGSize(width: width, height: height),
+                    viewSizePt: CGSize(width: width / 2, height: height / 2), scale: 2.0, offsetNDC: 0.0, collectLabels: false)
         cmd.commit(); cmd.waitUntilCompleted()
 
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
@@ -794,6 +982,9 @@ private func rotationY(_ rad: Float) -> simd_float4x4 {
 }
 private func translationMatrix(_ t: SIMD3<Float>) -> simd_float4x4 {
     simd_float4x4(columns: (.init(1, 0, 0, 0), .init(0, 1, 0, 0), .init(0, 0, 1, 0), .init(t.x, t.y, t.z, 1)))
+}
+private func uniformScale(_ s: Float) -> simd_float4x4 {
+    simd_float4x4(columns: (.init(s, 0, 0, 0), .init(0, s, 0, 0), .init(0, 0, s, 0), .init(0, 0, 0, 1)))
 }
 private func perspectiveRH(fovY: Float, aspect: Float, near: Float, far: Float) -> simd_float4x4 {
     let ys = 1.0 / tan(fovY * 0.5), xs = ys / max(0.0001, aspect), zs = far / (near - far)

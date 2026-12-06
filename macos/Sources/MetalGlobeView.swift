@@ -47,7 +47,8 @@ final class InteractiveMTKView: MTKView {
         let dy = Double(pt.y - prev.y)
         lastDragPoint = pt
 
-        let k = 60.0 / Double(bounds.height) * max(0.35, renderer.dist - 1.0)
+        let distFactor = min(3.4, max(0.35, renderer.dist - 1.0))
+        let k = 60.0 / Double(bounds.height) * distFactor
         renderer.velLon = -dx * k
         renderer.velLat = dy * k
         renderer.lonDeg += renderer.velLon
@@ -123,8 +124,12 @@ final class InteractiveMTKView: MTKView {
         guard let state = state else { super.keyDown(with: event); return }
         if state.mode == .drift {
             switch event.keyCode {
-            case 49: // Space
-                state.togglePlay()
+            case 49: // Space / Shift+Space
+                if event.modifierFlags.contains(.shift) {
+                    state.toggleGenesisDescent()
+                } else {
+                    state.togglePlay()
+                }
                 return
             case 126: // Up arrow -> closer to present
                 state.stepTime(by: -1)
