@@ -72,15 +72,72 @@ final class CosmicSceneLayer {
     private var theiaDebrisVB: MTLBuffer!
     private var theiaDebrisCount: Int = 0
 
-    // Tier 2: Solar System orbits, Asteroid Belt, Kuiper Belt, Protoplanetary Dust
+    // Tier 2: Solar System orbits, Earth focus target reticle, Asteroid Belt, Kuiper Belt, Protoplanetary Dust
     private var planetOrbitsVB: MTLBuffer!
     private var planetOrbitsCount: Int = 0
     private var earthOrbitHighlightVB: MTLBuffer!
     private var earthOrbitHighlightCount: Int = 0
+    private var earthTargetRingVB: MTLBuffer!
+    private var earthTargetRingCount: Int = 0
     private var solarBeltsVB: MTLBuffer!
     private var solarBeltsCount: Int = 0
     private var protoDustVB: MTLBuffer!
     private var protoDustCount: Int = 0
+
+    // MARK: - Single Source of Truth for Solar System -> Earth Focus Shift Kinematics
+    // For s >= 1.98 (including Solar System anchor s = 2.0): Sun is dead-center (focusT = 0.0) and Earth orbits at 1.0 AU.
+    // Over s = 1.98 -> 1.36: Camera smoothly swings focus OFF the Sun ONTO Earth's live 3D orbital position (focusT: 0 -> 1).
+    // For s <= 1.36: Earth is locked dead-center at (0, 0, 0) while Sun & outer planets sweep off-screen before Tier 1 Moon peaks!
+    static let earthFocusEndScale: Double = 1.36
+    static let earthFocusStartScale: Double = 1.98
+    static let earthProxyHandoffScale: Double = 2.45
+
+    static func tier2Scale(forScale s: Double) -> Float {
+        // Slightly faster expansion below s=2.0 sweeps Sun & Jupiter cleanly off-screen before Earth-Moon (s=1.0)!
+        let base: Double = (s < 2.0) ? 6.0 : 4.6
+        return Float(pow(base, 2.0 - s)) * 0.215
+    }
+
+    static func tier2EarthFocusT(forScale s: Double) -> Float {
+        let u = 1.0 - smoothstepF(Float(earthFocusEndScale), Float(earthFocusStartScale), Float(s))
+        // Compensate exponential sc2 growth so Earth glides steadily & monotonically inward toward screen center!
+        return 1.0 - pow(max(0.0, 1.0 - u), 2.35)
+    }
+
+    static func tier2EarthLocalPos(animTime: Float) -> SIMD3<Float> {
+        let earth = CosmicScaleCatalog.planets[2]
+        let angularRate = Float(0.32 / pow(max(0.24, earth.periodYr), 0.42))
+        let ang = earth.phaseRad + animTime * angularRate
+        return SIMD3<Float>(cos(ang) * earth.orbitRadius, 0, sin(ang) * earth.orbitRadius)
+    }
+
+    /// Computes Earth's exact continuous 3D world position, radius, and Tier 2 Sun position across s = 0.0 .. 2.45
+    /// so the real 3D globe glides smoothly from its 1.0 AU Solar System orbit directly into dead-center without any mesh swap!
+    static func earthWorldState(cosmicScale s: Double, animTime: Float, orbitRot: simd_float4x4)
+        -> (worldPos: SIMD3<Float>, worldRadius: Float, sunWorldPos: SIMD3<Float>, focusT: Float)
+    {
+        let focusT = tier2EarthFocusT(forScale: s)
+        let sc2 = tier2Scale(forScale: s)
+        let earthLocal = tier2EarthLocalPos(animTime: animTime)
+        let tier2M = orbitRot * scaleMatrix(sc2) * translationMat(-earthLocal * focusT)
+
+        let worldPos: SIMD3<Float> = (s <= earthFocusEndScale)
+            ? .zero
+            : (tier2M * SIMD4<Float>(earthLocal, 1.0)).xyz
+        let sunWorldPos = (tier2M * SIMD4<Float>(0, 0, 0, 1.0)).xyz
+
+        let worldRadius: Float
+        if s <= 0.005 {
+            worldRadius = 1.0
+        } else if s <= earthFocusEndScale {
+            worldRadius = Float(pow(0.21, s))
+        } else {
+            let naturalR = sc2 * CosmicScaleCatalog.planets[2].bodyRadius
+            let anchorR = Float(pow(0.21, min(earthProxyHandoffScale, s)))
+            worldRadius = naturalR * pow(max(0.2, anchorR / max(0.0005, naturalR)), focusT)
+        }
+        return (worldPos, worldRadius, sunWorldPos, focusT)
+    }
 
     // Tier 3: Gaia Nearby Stars, stems, distance rings & Orion Arm field stars
     private var nearbyStarsVB: MTLBuffer!
@@ -286,6 +343,20 @@ final class CosmicSceneLayer {
         planetOrbitsVB = device.makeBuffer(bytes: lines, length: lines.count * MemoryLayout<CosmicLineVertexGPU>.stride, options: .storageModeShared)!
         earthOrbitHighlightCount = earthLines.count
         earthOrbitHighlightVB = device.makeBuffer(bytes: earthLines, length: earthLines.count * MemoryLayout<CosmicLineVertexGPU>.stride, options: .storageModeShared)!
+
+        // Unit-radius Tiffany-cyan observatory focus reticle around Earth (scaled dynamically to Earth's live radius!)
+        var retLines: [CosmicLineVertexGPU] = []
+        appendCircleLines(into: &retLines, radius: 1.0, segments: 64, color: SIMD4(0.506, 0.95, 0.89, 0.95))
+        appendCircleLines(into: &retLines, radius: 1.38, segments: 64, color: SIMD4(0.506, 0.92, 0.86, 0.36))
+        let tickCol = SIMD4<Float>(0.62, 0.98, 0.93, 0.98)
+        let rIn: Float = 1.12, rOut: Float = 1.72
+        let dirs: [SIMD3<Float>] = [SIMD3(1, 0, 0), SIMD3(-1, 0, 0), SIMD3(0, 0, 1), SIMD3(0, 0, -1)]
+        for dir in dirs {
+            retLines.append(CosmicLineVertexGPU(posPad: SIMD4(dir * rIn, 0), color: tickCol))
+            retLines.append(CosmicLineVertexGPU(posPad: SIMD4(dir * rOut, 0), color: tickCol))
+        }
+        earthTargetRingCount = retLines.count
+        earthTargetRingVB = device.makeBuffer(bytes: retLines, length: retLines.count * MemoryLayout<CosmicLineVertexGPU>.stride, options: .storageModeShared)!
 
         // Asteroid Belt (r = 2.86..3.28) + Kuiper Belt (r = 7.45..8.85)
         var rng = DeterministicRNG(seed: 4567_0002)
@@ -680,14 +751,16 @@ final class CosmicSceneLayer {
                                             accentHex: accentHex, alpha: min(1.0, alpha), prominent: prominent))
         }
 
+        let earthState = CosmicSceneLayer.earthWorldState(cosmicScale: s, animTime: animTime, orbitRot: orbitRot)
+
         // ====================================================================
         // TIER 1: Earth–Moon System & Hadean Birth (Theia Debris Disk)
-        // Active s: 0.30 .. 2.15 (anchor 1.0)
+        // Active s: 0.28 .. 1.38 (anchor 1.0) — blossoms cleanly right after Earth locks dead-center!
         // ====================================================================
-        let a1 = envelope(s, inStart: 0.30, peakStart: 0.72, peakEnd: 1.38, outEnd: 2.05)
+        let a1 = envelope(s, inStart: 0.28, peakStart: 0.68, peakEnd: 1.15, outEnd: 1.38)
         if a1 > 0.004 {
             let sc1 = Float(pow(3.6, 1.0 - s)) * 1.18
-            let tierM = orbitRot * scaleMatrix(sc1)
+            let tierM = translationMat(earthState.worldPos) * orbitRot * scaleMatrix(sc1)
             let moonAng = animTime * 0.38 + 0.85
             let tiltM = rotX(5.14 * Float.pi / 180.0)
             let moonLocal = (tiltM * SIMD4<Float>(cos(moonAng) * 1.18, 0, sin(moonAng) * 1.18, 1)).xyz
@@ -751,7 +824,7 @@ final class CosmicSceneLayer {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
 
             // Tier 1 screen labels
-            if s < 1.65 {
+            if s < 1.38 {
                 let moonTitle = theiaAlpha > 0.35
                     ? pick(lang, "원시 달 응집", "Proto-Moon Accretion", "原始月の凝集")
                     : pick(lang, "달 (Moon)", "The Moon", "月 (Moon)")
@@ -768,16 +841,19 @@ final class CosmicSceneLayer {
 
         // ====================================================================
         // TIER 2: Solar System & ALMA HL Tauri Protoplanetary Disk
-        // Active s: 1.25 .. 3.25 (anchor 2.0)
+        // Active s: 1.08 .. 3.18 (anchor 2.0) — Smooth Focus Swing from Sun -> Earth (1.0 AU) over s: 1.98 -> 1.36!
+        // Finishes sweeping cleanly off-screen before Earth–Moon anchor (s = 1.00) with zero lingering ghosts!
         // ====================================================================
-        let a2 = envelope(s, inStart: 1.25, peakStart: 1.72, peakEnd: 2.45, outEnd: 3.18)
+        let a2 = envelope(s, inStart: 1.08, peakStart: 1.38, peakEnd: 2.50, outEnd: 3.18)
         if a2 > 0.004 {
-            let sc2 = Float(pow(3.6, 2.0 - s)) * 0.215
-            let tierM = orbitRot * scaleMatrix(sc2)
-            let protoBlend = genesisF * smoothstepF(1.55, 1.92, Float(s))
+            let sc2 = CosmicSceneLayer.tier2Scale(forScale: s)
+            let earthLocal = CosmicSceneLayer.tier2EarthLocalPos(animTime: animTime)
+            let focusT = earthState.focusT
+            let tierM = orbitRot * scaleMatrix(sc2) * translationMat(-earthLocal * focusT)
+            let protoBlend = genesisF * smoothstepF(1.52, 1.92, Float(s))
             let planetBlend = 1.0 - protoBlend * 0.72
 
-            // 1. Central 3D Sun (or hotter protostar core in Genesis mode)
+            // 1. Central 3D Sun (or hotter protostar core in Genesis mode) — sweeps cleanly aside as focus locks onto Earth!
             let sunScale: Float = 0.52 + protoBlend * 0.14
             let sunM = tierM * rotY(animTime * 0.15) * scaleMatrix(sunScale)
             enc.setRenderPipelineState(bodyAlphaPipeline)
@@ -836,9 +912,27 @@ final class CosmicSceneLayer {
             enc.setVertexBytes(&uOrb, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
             enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: planetOrbitsCount)
 
-            // Earth's signature Tiffany-cyan orbit highlight
+            // Earth's signature Tiffany-cyan 1.0 AU orbit highlight (kept crisp even in Genesis nebula so focus path reads clearly!)
+            var uEarthOrb = CosmicObjectUniformsGPU(mvp: viewProj * tierM, model: tierM,
+                                                    colorA: SIMD4(1, 1, 1, a2 * max(0.76, planetBlend)),
+                                                    colorB: .zero, extra: .zero)
             enc.setVertexBuffer(earthOrbitHighlightVB, offset: 0, index: 0)
+            enc.setVertexBytes(&uEarthOrb, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
             enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: earthOrbitHighlightCount)
+
+            // Crisp Tiffany-cyan target reticle locked around Earth as focus glides from Sun -> Earth (1.0 AU)
+            let targetAlpha = a2 * envelope(s, inStart: 1.24, peakStart: 1.44, peakEnd: 2.35, outEnd: 2.75)
+            if targetAlpha > 0.01 {
+                let earthLocalR = max(CosmicScaleCatalog.planets[2].bodyRadius, earthState.worldRadius / max(0.0005, sc2))
+                let retScale = earthLocalR * (1.62 + 0.06 * sin(animTime * 2.4))
+                let retM = tierM * translationMat(earthLocal) * rotY(-animTime * 0.42) * scaleMatrix(retScale)
+                var uRet = CosmicObjectUniformsGPU(mvp: viewProj * retM, model: retM,
+                                                   colorA: SIMD4(1, 1, 1, targetAlpha),
+                                                   colorB: .zero, extra: .zero)
+                enc.setVertexBuffer(earthTargetRingVB, offset: 0, index: 0)
+                enc.setVertexBytes(&uRet, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
+                enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: earthTargetRingCount)
+            }
 
             if planetBlend > 0.2 {
                 let beltM = tierM * rotY(animTime * 0.02)
@@ -854,62 +948,80 @@ final class CosmicSceneLayer {
             }
 
             // 4. All 8 Planets (+ Saturn Cassini Rings)
+            // Note: For s < earthProxyHandoffScale (2.45), the REAL 3D Earth (Pass 2 globePipeline) is already
+            // rendered at earthState.worldPos with zero mesh swap; Tier 2 draws only the tiny fading Earth speck for s >= 2.45!
+            let sunWorld = (tierM * SIMD4<Float>(0, 0, 0, 1)).xyz
             for (idx, p) in CosmicScaleCatalog.planets.enumerated() {
                 let angularRate = Float(0.32 / pow(max(0.24, p.periodYr), 0.42))
                 let ang = p.phaseRad + animTime * angularRate
                 let tilt = rotX(p.inclinationDeg * Float.pi / 180.0)
                 let pLocal = (tilt * SIMD4<Float>(cos(ang) * p.orbitRadius, 0, sin(ang) * p.orbitRadius, 1)).xyz
-                let pWorld = (tierM * SIMD4<Float>(pLocal, 1)).xyz
-                let sunWorld = (tierM * SIMD4<Float>(0, 0, 0, 1)).xyz
-                let toSunDir = simd_normalize(sunWorld - pWorld)
 
-                let bodyM = tierM * translationMat(pLocal) * rotY(animTime * 0.6 + Float(idx)) * scaleMatrix(p.bodyRadius)
-                enc.setRenderPipelineState(bodyAlphaPipeline)
-                enc.setDepthStencilState(depthRW)
-                enc.setCullMode(.back)
-                var uPlan = CosmicObjectUniformsGPU(mvp: viewProj * bodyM, model: bodyM,
-                                                    colorA: SIMD4(p.color, a2 * max(0.35, planetBlend)),
-                                                    colorB: SIMD4(toSunDir, 2.0), // bodyType 2 = Planet; rgb = light dir to Sun
-                                                    extra: SIMD4(animTime, protoBlend, Float(idx), 0))
-                enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
-                enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
-                enc.setVertexBytes(&uPlan, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
-                enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
-                enc.setFragmentBytes(&uPlan, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 1)
-                enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
+                if !p.isEarth || s >= CosmicSceneLayer.earthProxyHandoffScale {
+                    let pWorld = (tierM * SIMD4<Float>(pLocal, 1)).xyz
+                    let dSun = sunWorld - pWorld
+                    let toSunDir = (simd_length_squared(dSun) > 1e-6) ? simd_normalize(dSun) : SIMD3<Float>(0, 1, 0)
 
-                if p.hasRings {
-                    let ringM = tierM * translationMat(pLocal) * rotX(26.7 * Float.pi / 180.0) * scaleMatrix(p.bodyRadius * 2.45)
-                    enc.setRenderPipelineState(diskAlphaPipeline)
-                    enc.setDepthStencilState(depthRO)
-                    enc.setCullMode(.none)
-                    var uRing = CosmicObjectUniformsGPU(mvp: viewProj * ringM, model: ringM,
-                                                        colorA: SIMD4(1, 1, 1, a2 * max(0.35, planetBlend)),
-                                                        colorB: SIMD4(0, 0, 0, 2.0), // diskType 2 = Saturn rings
-                                                        extra: SIMD4(animTime, 0, 0, 0))
-                    enc.setVertexBuffer(diskXZVB, offset: 0, index: 0)
+                    let bodyM = tierM * translationMat(pLocal) * rotY(animTime * 0.6 + Float(idx)) * scaleMatrix(p.bodyRadius)
+                    enc.setRenderPipelineState(bodyAlphaPipeline)
+                    enc.setDepthStencilState(depthRW)
+                    enc.setCullMode(.back)
+                    var uPlan = CosmicObjectUniformsGPU(mvp: viewProj * bodyM, model: bodyM,
+                                                        colorA: SIMD4(p.color, p.isEarth ? a2 : (a2 * max(0.35, planetBlend))),
+                                                        colorB: SIMD4(toSunDir, 2.0), // bodyType 2 = Planet; rgb = light dir to Sun
+                                                        extra: SIMD4(animTime, p.isEarth ? genesisF : protoBlend, Float(idx), focusT))
+                    enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
                     enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
-                    enc.setVertexBytes(&uRing, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
+                    enc.setVertexBytes(&uPlan, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
                     enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
-                    enc.setFragmentBytes(&uRing, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 1)
-                    enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+                    enc.setFragmentBytes(&uPlan, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 1)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
+
+                    if p.hasRings {
+                        let ringM = tierM * translationMat(pLocal) * rotX(26.7 * Float.pi / 180.0) * scaleMatrix(p.bodyRadius * 2.45)
+                        enc.setRenderPipelineState(diskAlphaPipeline)
+                        enc.setDepthStencilState(depthRO)
+                        enc.setCullMode(.none)
+                        var uRing = CosmicObjectUniformsGPU(mvp: viewProj * ringM, model: ringM,
+                                                            colorA: SIMD4(1, 1, 1, a2 * max(0.35, planetBlend)),
+                                                            colorB: SIMD4(0, 0, 0, 2.0), // diskType 2 = Saturn rings
+                                                            extra: SIMD4(animTime, 0, 0, 0))
+                        enc.setVertexBuffer(diskXZVB, offset: 0, index: 0)
+                        enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+                        enc.setVertexBytes(&uRing, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 2)
+                        enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
+                        enc.setFragmentBytes(&uRing, length: MemoryLayout<CosmicObjectUniformsGPU>.stride, index: 1)
+                        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+                    }
                 }
 
-                // Selective crisp labels for Sun, Earth, Jupiter, Saturn, Neptune
-                if s >= 1.55 && s <= 2.65 && (p.isEarth || idx == 4 || idx == 5 || idx == 7) {
+                // Selective crisp labels: Earth tracks smoothly through the entire focus swing (1.30..2.65); outer giants fade cleanly
+                if p.isEarth && s >= 1.30 && s <= 2.65 {
+                    let effLocalR = max(p.bodyRadius, earthState.worldRadius / max(0.0005, sc2))
+                    let earthTitle = genesisLinked
+                        ? pick(lang, "원시 지구 (1.0 AU)", "Proto-Earth (1.0 AU)", "原始地球 (1.0 AU)")
+                        : p.name(lang)
+                    let earthSub = (focusT > 0.12 && focusT < 0.96)
+                        ? pick(lang, "1.00 AU · 초점 이동", "1.00 AU · Focusing", "1.00 AU・焦点移動")
+                        : "1.00 AU"
+                    projectLabel(pLocal + SIMD3(0, effLocalR + 0.16, 0), tierModel: tierM, id: "t2_\(p.id)",
+                                 title: earthTitle, subtitle: earthSub,
+                                 accentHex: 0x81D8D0, alpha: Double(a2), prominent: true)
+                } else if !p.isEarth && s >= 1.50 && s <= 2.65 && (idx == 4 || idx == 5 || idx == 7) {
                     projectLabel(pLocal + SIMD3(0, p.bodyRadius + 0.16, 0), tierModel: tierM, id: "t2_\(p.id)",
                                  title: p.name(lang), subtitle: String(format: "%.1f AU", p.au),
-                                 accentHex: p.isEarth ? 0x81D8D0 : 0xF6D32D, alpha: Double(a2), prominent: p.isEarth)
+                                 accentHex: 0xF6D32D, alpha: Double(a2), prominent: false)
                 }
             }
 
-            if s >= 1.55 && s <= 2.65 {
+            if s >= 1.38 && s <= 2.65 {
+                let sunFade = smoothstepF(1.38, 1.62, Float(s))
                 let sunTitle = protoBlend > 0.45
                     ? pick(lang, "원시 태양 & HL Tauri형 원반", "Protostar & Protoplanetary Disk", "原始太陽・原始惑星系円盤")
                     : pick(lang, "태양 (Sun)", "The Sun", "太陽 (Sun)")
                 projectLabel(SIMD3(0, 0.72, 0), tierModel: tierM, id: "t2_sun",
                              title: sunTitle, subtitle: protoBlend > 0.45 ? "-4.567 Ga (CAI)" : "99.86% M☉",
-                             accentHex: 0xFBBF24, alpha: Double(a2), prominent: true)
+                             accentHex: 0xFBBF24, alpha: Double(a2 * sunFade), prominent: true)
             }
         }
 
@@ -960,13 +1072,15 @@ final class CosmicSceneLayer {
 
         // ====================================================================
         // TIER 4: Milky Way Galaxy (30,000 GPU Stars + Volumetric Barred Spiral + Sgr A*)
-        // Active s: 3.35 .. 4.92 (anchor 4.0)
+        // Active s: 3.18 .. 4.92 (anchor 4.0) — Smooth Focus Swing from Sgr A* -> Solar System (Orion Spur)!
         // ====================================================================
-        let a4 = envelope(s, inStart: 3.35, peakStart: 3.80, peakEnd: 4.35, outEnd: 4.92)
+        let a4 = envelope(s, inStart: 3.18, peakStart: 3.72, peakEnd: 4.35, outEnd: 4.92)
         if a4 > 0.004 {
             let sc4 = Float(pow(3.6, 4.0 - s)) * 1.48
             let galSpin = rotY(animTime * 0.032)
-            let tierM = orbitRot * scaleMatrix(sc4) * galSpin
+            let galU = 1.0 - smoothstepF(3.22, 3.98, Float(s))
+            let galFocus = 1.0 - pow(max(0.0, 1.0 - galU), 1.95)
+            let tierM = orbitRot * scaleMatrix(sc4) * galSpin * translationMat(-sunGalacticPos * galFocus)
 
             // 1. Volumetric Barred Spiral Nebula Disk
             enc.setRenderPipelineState(diskAddPipeline)

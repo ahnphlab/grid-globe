@@ -826,16 +826,43 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         if isDrift && verified { syncDriftFrames(t: activeT) }
         if verified { syncCapitalBuffers(t: activeT) }
 
-        // Earth shrinks smoothly as we zoom out into Tier 1 (Earth-Moon & Theia) and fades cleanly before Tier 2
-        let earthScale: Float = (s <= 0.005) ? 1.0 : Float(pow(0.24, min(1.55, s)))
-        let earthFade: Float = {
-            if s <= 1.15 { return 1.0 }
-            let t = max(0.0, min(1.0, (s - 1.15) / 0.36))
+        // Unified continuous 3D Earth kinematics:
+        // For s <= 1.32: Earth sits dead-center at (0,0,0) inside Tier 1 Moon orbit.
+        // Over s = 1.32 -> 1.98: Earth smoothly glides onto its live 1.0 AU Solar System orbit as focus shifts to the Sun!
+        // For s >= 2.45: tiny <3px Earth speck fades cleanly via Tier 2 alpha pipeline.
+        let rotModel = modelMatrix()
+        let earthState = (isDrift && s > 0.005)
+            ? CosmicSceneLayer.earthWorldState(cosmicScale: s, animTime: Float(animTime), orbitRot: rotModel)
+            : (worldPos: SIMD3<Float>.zero, worldRadius: Float(1.0), sunWorldPos: sunDirWorld, focusT: Float(1.0))
+
+        let earthModel = (s <= 0.005)
+            ? rotModel
+            : (translationMatrix(earthState.worldPos) * rotModel * uniformScale(earthState.worldRadius))
+
+        // Atmosphere shell smoothly dissolves before Earth leaves center (s: 1.02 -> 1.32) so raySphere is always centered!
+        let atmoFade: Float = {
+            if s <= 1.02 { return 1.0 }
+            if s >= CosmicSceneLayer.earthFocusEndScale { return 0.0 }
+            let t = (s - 1.02) / (CosmicSceneLayer.earthFocusEndScale - 1.02)
+            return Float(1.0 - t * t * (3.0 - 2.0 * t))
+        }()
+        // Planetary clouds dissolve softly over s: 0.78 -> 1.12 so there is never an abrupt snap
+        let cloudScaleFade: Float = {
+            if s <= 0.78 { return 1.0 }
+            if s >= 1.12 { return 0.0 }
+            let t = (s - 0.78) / (1.12 - 0.78)
             return Float(1.0 - t * t * (3.0 - 2.0 * t))
         }()
 
-        let rotModel = modelMatrix()
-        let earthModel = (s <= 0.005) ? rotModel : (rotModel * uniformScale(earthScale))
+        // Smoothly rotate sunlight on Earth from Tier 2 Sun's live 3D direction (at s >= 1.98) into museum lighting (at s <= 1.32)
+        let earthLightDir: SIMD3<Float> = {
+            guard isDrift && s > CosmicSceneLayer.earthFocusEndScale else { return sunDirWorld }
+            let d = earthState.sunWorldPos - earthState.worldPos
+            let toSun = (simd_length_squared(d) > 1e-6) ? simd_normalize(d) : sunDirWorld
+            let blended = simd_mix(toSun, sunDirWorld, SIMD3(repeating: earthState.focusT))
+            return (simd_length_squared(blended) > 1e-6) ? simd_normalize(blended) : sunDirWorld
+        }()
+
         let vp = viewProjMatrix(aspect: aspect, offsetNDC: offsetNDC)
         let fFrac: Float = (isDrift && verified) ? Float(activeT - floor(activeT)) : 0.0
         let cw: Float = (isDrift && verified) ? Float(min(1.0, activeT / 2.0)) : 0.0
@@ -857,11 +884,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             viewProj: vp,
             cameraPos: SIMD4<Float>(0, 0, Float(dist), scale),
             sunDir: SIMD4<Float>(sunDirWorld, Float(cloudTime)),
-            params: SIMD4<Float>(fFrac, cw, state.cloudPreset.coverage, isDarkAppearance ? 1.0 : 0.0),
+            params: SIMD4<Float>(fFrac, cw, state.cloudPreset.coverage * cloudScaleFade, isDarkAppearance ? 1.0 : 0.0),
             params2: SIMD4<Float>(state.atmosphereOn ? 1.0 : 0.0, aspect, tan(fovYRad * 0.5), Float(animTime)),
             viewport: SIMD4<Float>(w, h, (isDrift ? 10.5 : 11.5) * scale, 42.0 * scale),
             cosmic: SIMD4<Float>(Float(mood.rawValue), 1.0, Float(state.cosmicTimeGa), offsetNDC),
-            cosmicZoom: SIMD4<Float>(Float(s), state.cosmicGenesisLinked ? 1.0 : 0.0, Float(state.spaceDarkness), earthFade),
+            cosmicZoom: SIMD4<Float>(Float(s), state.cosmicGenesisLinked ? 1.0 : 0.0, Float(state.spaceDarkness), atmoFade),
             terrainParams: SIMD4<Float>(style.shaderIndex, presentBlend, reliefAmp, contourStrength)
         )
 
@@ -878,19 +905,26 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
-        let drawEarth = (earthFade > 0.02) && (mood != .preEarthCosmic || s > 0.35)
+        // In flat timeline mode (s <= 0.35), pre-Earth eras hide Earth; in 3D Solar System zoom (0.35 < s < 2.45),
+        // the real 3D proto-Earth / Earth always renders on its live 1.0 AU orbit and glides seamlessly into center!
+        let effectiveGlobeMood: CosmicVisualMood = (s > 0.35 && mood == .preEarthCosmic) ? .hadeanMagma : mood
+        let drawEarth = (s < CosmicSceneLayer.earthProxyHandoffScale) && (effectiveGlobeMood != .preEarthCosmic)
 
-        // 2. Globe Surface (skipped in flat pre-Earth cosmic era or when zoomed beyond Earth-Moon tier)
-        if drawEarth && mood != .preEarthCosmic {
+        // 2. Real 3D Globe Surface (single continuous Earth from 1.0 AU Solar System orbit -> Earth-Moon -> Full Earth!)
+        if drawEarth {
+            var earthUniforms = uniforms
+            earthUniforms.sunDir = SIMD4<Float>(earthLightDir, Float(cloudTime))
+            earthUniforms.cosmic.x = Float(effectiveGlobeMood.rawValue)
+
             enc.setRenderPipelineState(globePipeline)
             enc.setDepthStencilState(depthReadWrite)
             enc.setCullMode(.back)
             enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
-            enc.setVertexBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+            enc.setVertexBytes(&earthUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
             enc.setVertexTexture(activeTexA, index: 0)
             enc.setVertexTexture(activeTexB, index: 1)
             enc.setVertexTexture(presentTerrainTex, index: 2)
-            enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
+            enc.setFragmentBytes(&earthUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
             enc.setFragmentTexture(activeTexA, index: 0)
             enc.setFragmentTexture(activeTexB, index: 1)
             enc.setFragmentTexture(presentTerrainTex, index: 2)
@@ -951,8 +985,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // 4. Floating Volumetric-Lit Planetary Clouds
-        if drawEarth && state.cloudPreset != .off && mood != .preEarthCosmic && mood != .redGiantMerger && s < 1.15 {
+        // 4. Floating Volumetric-Lit Planetary Clouds (dissolves smoothly before Earth leaves center)
+        if drawEarth && state.cloudPreset != .off && cloudScaleFade > 0.005 && mood != .preEarthCosmic && mood != .redGiantMerger {
             enc.setRenderPipelineState(cloudPipeline)
             enc.setDepthStencilState(depthReadOnly)
             enc.setCullMode(.back)
@@ -962,8 +996,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
         }
 
-        // 5. Physical Rayleigh + Mie Atmospheric Scattering Shell
-        if drawEarth && state.atmosphereOn && mood != .preEarthCosmic {
+        // 5. Physical Rayleigh + Mie Atmospheric Scattering Shell (only while Earth is dead-center at s < 1.32)
+        if drawEarth && state.atmosphereOn && atmoFade > 0.005 && mood != .preEarthCosmic {
             enc.setRenderPipelineState(atmoPipeline)
             enc.setDepthStencilState(depthAlwaysNoWrite)
             enc.setCullMode(.front)

@@ -1544,13 +1544,24 @@ fragment float4 cosmicBodyFrag(CosmicBodyOut in [[stage_in]],
         float3 limbGlow = float3(0.0);
 
         if (pIdx == 2) {
-            // Earth — Pale Blue Dot with oceans, golden land, swirling clouds & sapphire Fresnel limb
-            float cont = fbm4(lp * 3.1 + float3(0.7, 0.2, -1.1));
-            float land = smoothstep(0.08, 0.14, cont);
-            float cld = smoothstep(0.12, 0.42, fbm2(lp * 5.2 + float3(t * 0.04, 0.0, 0.0)));
-            albedo = mix(float3(0.14, 0.56, 0.86), float3(0.86, 0.78, 0.32), land);
-            albedo = mix(albedo, float3(0.98, 0.99, 1.0), cld * 0.62);
-            limbGlow = float3(0.36, 0.82, 1.0) * pow(1.0 - ndotv, 2.6) * 0.85;
+            float genesis = obj.extra.y;
+            if (genesis > 0.5) {
+                // Hadean Proto-Earth (outer fade-out speck matching globeFrag mood == 2)
+                float n = fbm4(lp * 3.8 + float3(0.0, t * 0.012, 0.0));
+                float ridge = 1.0 - abs(snoise3(lp * 6.2 + float3(n * 0.8)));
+                float lava = smoothstep(0.76, 0.96, ridge);
+                albedo = mix(float3(0.16, 0.12, 0.13), float3(0.32, 0.20, 0.16), smoothstep(-0.3, 0.5, n));
+                float3 emiss = mix(float3(0.95, 0.28, 0.04), float3(1.0, 0.82, 0.28), lava) * lava * 1.45;
+                limbGlow = emiss + float3(1.0, 0.48, 0.22) * pow(1.0 - ndotv, 2.8) * 0.55;
+            } else {
+                // Earth — Pale Blue Dot with oceans, golden land, swirling clouds & sapphire Fresnel limb
+                float cont = fbm4(lp * 3.1 + float3(0.7, 0.2, -1.1));
+                float land = smoothstep(0.08, 0.14, cont);
+                float cld = smoothstep(0.12, 0.42, fbm2(lp * 5.2 + float3(t * 0.04, 0.0, 0.0)));
+                albedo = mix(float3(0.14, 0.56, 0.86), float3(0.86, 0.78, 0.32), land);
+                albedo = mix(albedo, float3(0.98, 0.99, 1.0), cld * 0.62);
+                limbGlow = float3(0.36, 0.82, 1.0) * pow(1.0 - ndotv, 2.6) * 0.85;
+            }
         } else if (pIdx == 4) {
             // Jupiter — rich zonal cloud belts + turbulent storms + Great Red Spot
             float y = lp.y + fbm2(lp * 4.5) * 0.08;
