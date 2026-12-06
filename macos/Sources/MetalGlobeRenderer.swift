@@ -1059,14 +1059,17 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-        guard size.width > 0, size.height > 0 else { return }
-        let scale = backingScale(for: view)
+        guard size.width > 1, size.height > 1 else { return }
+        let scale = max(1.0, backingScale(for: view))
         let wPt = size.width / scale, hPt = size.height / scale
         let totalInset = (state.mode == .drift) ? (state.layoutLeftInset + state.layoutRightInset) : 0.0
         let openW = max(240.0, wPt - totalInset)
         let effectiveAspect = Double(min(openW, wPt) / max(1.0, hPt))
         fitDist = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, effectiveAspect)
         dist = max(1.35, min(fitDist * 1.45, fitDist * zoomRatio))
+        #if os(iOS)
+        if state.hoveredCapital != nil { state.hoveredCapital = nil }
+        #endif
         markDirty()
     }
 
@@ -1323,12 +1326,17 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             currentZoomVel = 0.0
         }
 
-        // Adjust fit distance smoothly when panels open/close or Foldable iPhone folds/unfolds!
-        let wPt = view.bounds.width, hPt = max(1.0, view.bounds.height)
-        let totalInset = (state.mode == .drift) ? (state.layoutLeftInset + state.layoutRightInset) : 0.0
-        let openW = max(240.0, wPt - totalInset)
-        let desiredFit = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, Double(openW / hPt))
-        fitDist += (desiredFit - fitDist) * min(1.0, dt * 8.0)
+        // Adjust fit distance smoothly when panels open/close or iPhone/Foldable rotates/folds!
+        let desiredFit: Double
+        if view.bounds.width > 1.0 && view.bounds.height > 1.0 {
+            let wPt = view.bounds.width, hPt = view.bounds.height
+            let totalInset = (state.mode == .drift) ? (state.layoutLeftInset + state.layoutRightInset) : 0.0
+            let openW = max(240.0, wPt - totalInset)
+            desiredFit = 1.28 / sin(15.0 * .pi / 180.0) / min(1.0, Double(openW / hPt))
+            fitDist += (desiredFit - fitDist) * min(1.0, dt * 8.0)
+        } else {
+            desiredFit = fitDist
+        }
         if !isFlightActive {
             if let zr = targetZoomRatio, liveCosmicScale <= 0.02 {
                 zoomRatio += (zr - zoomRatio) * min(1.0, dt * 6.0)
@@ -1480,20 +1488,31 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         h.combine(state.selectedLineageNodeId)
         h.combine(state.showCosmicLabels)
         h.combine(state.showCosmicTimeline)
+        h.combine(Int(state.layoutLeftInset))
+        h.combine(Int(state.layoutRightInset))
         h.combine(state.lang)
         h.combine(Int(view.bounds.width))
         h.combine(Int(view.bounds.height))
         let labelSig = h.finalize()
         let needLabels = (labelSig != lastLabelSignature)
 
-        let size = view.drawableSize
-        guard size.width > 0, size.height > 0,
+        guard view.bounds.width > 1.0, view.bounds.height > 1.0,
               let drawable = view.currentDrawable,
               let cmd = commandQueue.makeCommandBuffer() else { return }
 
+        // Always match memoryless 4x MSAA dimensions directly to the actual drawable.texture pixels
+        // (never view.drawableSize!) so rapid iOS rotation & Foldable fold/unfold can NEVER trigger
+        // a Metal resolveTexture dimension mismatch crash!
+        let texW = drawable.texture.width
+        let texH = drawable.texture.height
+        guard texW > 0, texH > 0 else { return }
+        let size = CGSize(width: CGFloat(texW), height: CGFloat(texH))
+
         let rpd: MTLRenderPassDescriptor
         if usesMemorylessMSAA,
-           let (msaaColor, msaaDepth) = ensureMemorylessAttachments(width: Int(size.width), height: Int(size.height)) {
+           let (msaaColor, msaaDepth) = ensureMemorylessAttachments(width: texW, height: texH),
+           msaaColor.width == texW, msaaColor.height == texH,
+           msaaDepth.width == texW, msaaDepth.height == texH {
             let desc = MTLRenderPassDescriptor()
             desc.colorAttachments[0].texture = msaaColor
             desc.colorAttachments[0].resolveTexture = drawable.texture
@@ -1833,8 +1852,10 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
         var out: [LineageScreenLabel] = []
         var occupied: [CGRect] = []
-        let minX: CGFloat = 234.0
-        let maxX: CGFloat = state.showCosmicTimeline ? (viewSizePt.width - 394.0) : (viewSizePt.width - 34.0)
+        let minX: CGFloat = max(16.0, state.layoutLeftInset + 6.0)
+        let maxX: CGFloat = max(minX + 1.0, viewSizePt.width - state.layoutRightInset - 16.0)
+        let minY: CGFloat = 64.0
+        let maxY: CGFloat = max(minY + 1.0, viewSizePt.height - 76.0)
 
         for node in prioritized {
             // Only show labels for nodes already reached by the current timeline!
@@ -1858,7 +1879,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
             let sx = CGFloat(ndc.x * 0.5 + 0.5) * viewSizePt.width
             let sy = CGFloat(0.5 - ndc.y * 0.5) * viewSizePt.height
-            guard sx > minX && sx < maxX && sy > 76.0 && sy < (viewSizePt.height - 102.0) else { continue }
+            guard sx > minX && sx < maxX && sy > minY && sy < maxY else { continue }
 
             // Smart screen-space collision avoidance so East Asia labels never overlap!
             let boxW: CGFloat = node.isConvergenceStar ? 108 : 88
@@ -1910,9 +1931,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
             let sx = CGFloat(ndc.x * 0.5 + 0.5) * viewSizePt.width
             let sy = CGFloat(0.5 - ndc.y * 0.5) * viewSizePt.height
-            let minX: CGFloat = 236.0
-            let maxX: CGFloat = state.showCosmicTimeline ? (viewSizePt.width - 396.0) : (viewSizePt.width - 36.0)
-            guard sx > minX && sx < maxX && sy > 76.0 && sy < (viewSizePt.height - 102.0) else { continue }
+            let minX: CGFloat = max(16.0, state.layoutLeftInset + 8.0)
+            let maxX: CGFloat = max(minX + 1.0, viewSizePt.width - state.layoutRightInset - 16.0)
+            let minY: CGFloat = 64.0
+            let maxY: CGFloat = max(minY + 1.0, viewSizePt.height - 76.0)
+            guard sx > minX && sx < maxX && sy > minY && sy < maxY else { continue }
             let st = city.status(for: scenario)
             out.append(FutureCityScreenLabel(
                 id: "fc_\(city.id)",

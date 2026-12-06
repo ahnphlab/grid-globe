@@ -175,6 +175,7 @@ struct MetalGlobeView: NSViewRepresentable {
         let maxHz = NSScreen.main?.maximumFramesPerSecond ?? 60
         let clampedHz = max(60, min(120, maxHz))
         view.preferredFramesPerSecond = clampedHz
+        view.autoResizeDrawable = true
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         view.layer?.isOpaque = true
@@ -304,9 +305,21 @@ final class TouchMTKView: MTKView, UIGestureRecognizerDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        refreshDisplayHz()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        refreshDisplayHz()
+        renderer?.markDirty()
+    }
+
+    private func refreshDisplayHz() {
         if let maxHz = window?.windowScene?.screen.maximumFramesPerSecond {
             let clamped = max(60, min(120, maxHz))
-            preferredFramesPerSecond = clamped
+            if preferredFramesPerSecond != clamped {
+                preferredFramesPerSecond = clamped
+            }
             renderer?.nativeMaxHz = clamped
         }
     }
@@ -333,6 +346,7 @@ struct MetalGlobeView: UIViewRepresentable {
         let sceneMaxHz = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.maximumFramesPerSecond ?? 120
         let clampedHz = max(60, min(120, sceneMaxHz))
         view.preferredFramesPerSecond = clampedHz
+        view.autoResizeDrawable = true
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         view.isOpaque = true

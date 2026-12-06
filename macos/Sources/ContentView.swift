@@ -165,6 +165,11 @@ struct ContentView: View {
                     .presentationCornerRadius(24)
                     .presentationBackground(.ultraThinMaterial)
             }
+            .sheet(isPresented: $state.showSearch) {
+                CapitalSearchPopover(state: state)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
             #endif
             .sheet(isPresented: $state.showInspector) {
                 VerificationSheetView(state: state)
@@ -274,8 +279,8 @@ struct ContentView: View {
             .onChange(of: state.mode) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
             .onChange(of: state.showCosmicTimeline) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
             #else
-            let isCompactPhone = geo.size.width < 700
-            let isFullPad = geo.size.width >= 1020
+            let isCompactPhone = (geo.size.width < 700) || (geo.size.height < 560)
+            let isFullPad = geo.size.width >= 1020 && geo.size.height >= 640
             let leftW: CGFloat = isFullPad ? 196 : 158
             let rightW: CGFloat = isFullPad ? 348 : 292
             let topBarReserve: CGFloat = isCompactPhone ? 58 : 60
@@ -396,7 +401,14 @@ struct ContentView: View {
                 .environment(\.colorScheme, overlayScheme)
             }
             .onAppear { syncLayoutInsets(left: desiredLeft, right: desiredRight) }
-            .onChange(of: geo.size.width) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
+            .onChange(of: geo.size.width) { _, _ in
+                if state.hoveredCapital != nil { state.hoveredCapital = nil }
+                syncLayoutInsets(left: desiredLeft, right: desiredRight)
+            }
+            .onChange(of: geo.size.height) { _, _ in
+                if state.hoveredCapital != nil { state.hoveredCapital = nil }
+                syncLayoutInsets(left: desiredLeft, right: desiredRight)
+            }
             .onChange(of: state.mode) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
             .onChange(of: state.showCosmicTimeline) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
             .onChange(of: state.showMobileTimeRail) { _, _ in syncLayoutInsets(left: desiredLeft, right: desiredRight) }
@@ -737,9 +749,6 @@ struct ContentView: View {
                         .background(Color.primary.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .popover(isPresented: $state.showSearch, arrowEdge: .top) {
-                    CapitalSearchPopover(state: state)
-                }
 
                 Menu {
                     Button { state.exportHighResPNG() } label: {
@@ -890,9 +899,6 @@ struct ContentView: View {
                         .background(Color.primary.opacity(0.07), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .popover(isPresented: $state.showSearch, arrowEdge: .top) {
-                    CapitalSearchPopover(state: state)
-                }
 
                 Button {
                     state.exportHighResPNG()
