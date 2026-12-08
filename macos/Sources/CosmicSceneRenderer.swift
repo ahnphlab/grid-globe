@@ -393,10 +393,13 @@ final class CosmicSceneLayer {
         earthTargetRingVB = device.makeBuffer(bytes: retLines, length: retLines.count * MemoryLayout<CosmicLineVertexGPU>.stride, options: .storageModeShared)!
 
         // Asteroid Belt (r = 2.86..3.28) + Kuiper Belt (r = 7.45..8.85)
+        let pScale = DevicePerformanceProfile.cosmicParticleScale
+        let astCount = Int(Float(1300) * pScale)
+        let kuiperCount = Int(Float(1900) * pScale)
         var rng = DeterministicRNG(seed: 4567_0002)
         var belt: [CosmicPointVertexGPU] = []
-        belt.reserveCapacity(3200)
-        for _ in 0..<1300 {
+        belt.reserveCapacity(astCount + kuiperCount)
+        for _ in 0..<astCount {
             let r = rng.range(2.86, 3.28)
             let ang = rng.range(0, 2.0 * Float.pi)
             let y = rng.gaussian() * 0.075
@@ -404,7 +407,7 @@ final class CosmicSceneLayer {
             belt.append(CosmicPointVertexGPU(posSize: SIMD4(cos(ang) * r, y, sin(ang) * r, rng.range(1.2, 2.5)),
                                              colKind: SIMD4(0.84 * shade, 0.76 * shade, 0.64 * shade, 2.0)))
         }
-        for _ in 0..<1900 {
+        for _ in 0..<kuiperCount {
             let r = rng.range(7.40, 8.85)
             let ang = rng.range(0, 2.0 * Float.pi)
             let y = rng.gaussian() * 0.22
@@ -416,9 +419,10 @@ final class CosmicSceneLayer {
         solarBeltsVB = device.makeBuffer(bytes: belt, length: belt.count * MemoryLayout<CosmicPointVertexGPU>.stride, options: .storageModeShared)!
 
         // Protoplanetary swirling dust & chondrule clumps for Genesis mode (-4.57 Ga)
+        let protoTotal = Int(Float(2600) * pScale)
         var proto: [CosmicPointVertexGPU] = []
-        proto.reserveCapacity(2600)
-        for _ in 0..<2600 {
+        proto.reserveCapacity(protoTotal)
+        for _ in 0..<protoTotal {
             let r = rng.range(0.65, 7.6)
             let ang = rng.range(0, 2.0 * Float.pi)
             let y = rng.gaussian() * (0.04 + r * 0.032)
@@ -454,9 +458,10 @@ final class CosmicSceneLayer {
             }
         }
 
-        // 1,800 subtle Orion-Arm field stars + star-forming molecular cloud wisps
+        // Subtle Orion-Arm field stars + star-forming molecular cloud wisps
         var rng = DeterministicRNG(seed: 1838_0003)
-        for i in 0..<1800 {
+        let fieldStarTotal = Int(Float(1800) * DevicePerformanceProfile.cosmicParticleScale)
+        for i in 0..<fieldStarTotal {
             let u = rng.range(-1, 1)
             let phi = rng.range(0, 2.0 * Float.pi)
             let s = sqrt(max(0, 1.0 - u * u))
@@ -486,7 +491,7 @@ final class CosmicSceneLayer {
 
     private func buildTier4MilkyWay() {
         var rng = DeterministicRNG(seed: 26670_0004)
-        let total = 30_000
+        let total = Int(Float(30_000) * DevicePerformanceProfile.cosmicParticleScale)
         var pts: [CosmicPointVertexGPU] = []
         pts.reserveCapacity(total + 2)
 
@@ -634,7 +639,8 @@ final class CosmicSceneLayer {
         }
 
         // Additional faint Laniakea field galaxies around the major superclusters
-        for _ in 0..<1800 {
+        let laniakeaFieldTotal = Int(Float(1800) * DevicePerformanceProfile.cosmicParticleScale)
+        for _ in 0..<laniakeaFieldTotal {
             let anchor = nodes[Int(rng.nextUInt64() % UInt64(nodes.count))]
             let spread: Float = anchor.isCluster ? 1.15 : 0.65
             let p = anchor.position3D + SIMD3<Float>(rng.gaussian(), rng.gaussian() * 0.65, rng.gaussian()) * spread

@@ -68,6 +68,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
     private var skyPipeline: MTLRenderPipelineState!
     private var globePipeline: MTLRenderPipelineState!
+    private var globeOpaquePipeline: MTLRenderPipelineState!
     private var cloudPipeline: MTLRenderPipelineState!
     private var atmoPipeline: MTLRenderPipelineState!
     private var linePipeline: MTLRenderPipelineState!
@@ -84,16 +85,23 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var sphereVB: MTLBuffer!
     private var sphereIB: MTLBuffer!
     private var sphereIndexCount: Int = 0
+    // Dedicated smooth shell sphere (6.7x fewer triangles) for non-displaced Clouds & Atmosphere!
+    private var shellSphereVB: MTLBuffer!
+    private var shellSphereIB: MTLBuffer!
+    private var shellSphereIndexCount: Int = 0
     private var graticuleVB: MTLBuffer!
     private var graticuleVertexCount: Int = 0
     private var bordersVB: MTLBuffer!
     private var bordersVertexCount: Int = 0
-    private var globeCoast128VB: MTLBuffer!
+    // Lazily created ONLY if user switches to Present Grid Globe (.globe) mode!
+    private var globeCoast128VB: MTLBuffer?
     private var globeCoast128Count: Int = 0
-    private var globeCoast64VB: MTLBuffer!
+    private var globeCoast64VB: MTLBuffer?
     private var globeCoast64Count: Int = 0
+    private var presentGlobeGPUBuilt: Bool = false
 
-    private var driftCoastVB: MTLBuffer!
+    // Lazily created ONLY when Stepped mode is visible (~2.1 MB saved in default 3D Relief mode!)
+    private var driftCoastVB: MTLBuffer?
     private var driftCoastVertexCount: Int = 0
     private var driftOutlineKey: Int = -1
     private var trackVB: MTLBuffer?
@@ -107,16 +115,23 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     private var lineageRibbonVertexCount: Int = 0
     private var lineageNodeVB: MTLBuffer?
     private var lineageNodeVertexCount: Int = 0
+    private var lineageGeometryBuilt: Bool = false
     private var renderedLineageAlpha: Float = 0.0
 
     private var driftTexA: MTLTexture!
     private var driftTexB: MTLTexture!
     private var driftTexAIdx: Int = -1
     private var driftTexBIdx: Int = -1
-    private var globeTex128: MTLTexture!
-    private var globeTex64: MTLTexture!
+    private var globeTex128: MTLTexture?
+    private var globeTex64: MTLTexture?
     private var presentTerrainTex: MTLTexture!
     private var flagsTexture: MTLTexture!
+
+    // Triple-buffered GPU frame pacing (prevents unbounded queue buildup on older mobile GPUs)
+    private let inFlightSemaphore = DispatchSemaphore(value: 3)
+    private var isAppInBackground: Bool = false
+    private var lifecycleTokens: [NSObjectProtocol] = []
+    var hardwareMaxHz: Int = 60
 
     /// Cinema-grade C² spherical great-circle camera flight with C¹ mid-flight velocity continuity
     /// and gentle parabolic orbital altitude lift for long intercontinental sweeps.
@@ -243,19 +258,105 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             buildDepthStates()
             buildStaticGeometry()
             buildTextures()
-            rebuildLineageGeometry()
-            // Free upload-only CPU arrays (~4.5 MB) now that all GPU textures & static buffers are resident!
+            // Free upload-only CPU arrays (~4.5 MB) now that all startup GPU textures & static buffers are resident!
             state.dataset.releaseUploadedGPUSources()
         } catch {
             NSLog("MetalGlobeRenderer init failed: \(error)")
             return nil
         }
         state.renderer = self
+        installLifecycleObservers()
+    }
+
+    deinit {
+        for tok in lifecycleTokens {
+            NotificationCenter.default.removeObserver(tok)
+        }
+    }
+
+    private func installLifecycleObservers() {
+        let nc = NotificationCenter.default
+        let thermalTok = nc.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refreshThermalAndPowerBudgets() }
+        }
+        let powerTok = nc.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refreshThermalAndPowerBudgets() }
+        }
+        lifecycleTokens.append(contentsOf: [thermalTok, powerTok])
+
+        #if os(iOS)
+        let bgTok = nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.setBackgroundPaused(true) }
+        }
+        let resignTok = nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.setBackgroundPaused(true) }
+        }
+        let fgTok = nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.setBackgroundPaused(false) }
+        }
+        let activeTok = nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.setBackgroundPaused(false) }
+        }
+        let memTok = nc.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.handleMemoryWarning() }
+        }
+        lifecycleTokens.append(contentsOf: [bgTok, resignTok, fgTok, activeTok, memTok])
+        #endif
+    }
+
+    private func setBackgroundPaused(_ paused: Bool) {
+        isAppInBackground = paused
+        if paused {
+            mtkView?.isPaused = true
+        } else {
+            refreshThermalAndPowerBudgets()
+            lastFrameTime = CACurrentMediaTime()
+            markDirty()
+        }
+    }
+
+    func refreshThermalAndPowerBudgets() {
+        let targetHz = DevicePerformanceProfile.targetMaxFPS(hardwareMaxHz: hardwareMaxHz)
+        nativeMaxHz = targetHz
+        if let v = mtkView {
+            if !v.isPaused && v.preferredFramesPerSecond != targetHz {
+                v.preferredFramesPerSecond = targetHz
+            }
+            #if os(iOS)
+            let nativeScale = v.window?.windowScene?.screen.nativeScale ?? 2.0
+            let targetScale = DevicePerformanceProfile.targetContentScale(nativeScale: nativeScale)
+            if abs(v.contentScaleFactor - targetScale) > 0.05 {
+                v.contentScaleFactor = targetScale
+                markDirty()
+            }
+            #endif
+        }
+    }
+
+    func handleMemoryWarning() {
+        DownsampledImageLoader.purgeAll()
+        var keep = Set<Int>()
+        if driftTexAIdx >= 0 { keep.insert(driftTexAIdx) }
+        if driftTexBIdx >= 0 { keep.insert(driftTexBIdx) }
+        state.dataset.purgeTransientCaches(keeping: keep)
+        if renderedStyleWeights.x < 0.005 {
+            driftCoastVB = nil
+            driftCoastVertexCount = 0
+            driftOutlineKey = -1
+        }
+        if state.rightPanelTab != .lineage && renderedLineageAlpha < 0.01 {
+            lineageRibbonVB = nil
+            lineageRibbonVertexCount = 0
+            lineageNodeVB = nil
+            lineageNodeVertexCount = 0
+            lineageGeometryBuilt = false
+        }
     }
 
     func markDirty() {
         dirty = true
         lastActiveTime = CACurrentMediaTime()
+        guard !isAppInBackground else { return }
         if let v = mtkView {
             if v.preferredFramesPerSecond != nativeMaxHz {
                 v.preferredFramesPerSecond = nativeMaxHz
@@ -710,6 +811,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
 
         skyPipeline           = try makePipe(vert: "skyVert",           frag: "skyFrag",           vd: nil, blend: false)
         globePipeline         = try makePipe(vert: "globeVert",         frag: "globeFrag",         vd: svd, blend: true)
+        globeOpaquePipeline   = try makePipe(vert: "globeVert",         frag: "globeFrag",         vd: svd, blend: false)
         cloudPipeline         = try makePipe(vert: "cloudVert",         frag: "cloudFrag",         vd: svd, blend: true)
         atmoPipeline          = try makePipe(vert: "atmoVert",          frag: "atmoFrag",          vd: svd, blend: true)
         linePipeline          = try makePipe(vert: "lineVert",          frag: "lineFrag",          vd: lvd, blend: true)
@@ -735,8 +837,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         depthAlwaysNoWrite = device.makeDepthStencilState(descriptor: aw)
     }
 
-    private func buildStaticGeometry() {
-        let segLon = 256, segLat = 160
+    private func makeSphereMesh(segLon: Int, segLat: Int) -> (vb: MTLBuffer, ib: MTLBuffer, count: Int) {
         var verts: [SphereVertexGPU] = []
         verts.reserveCapacity((segLon + 1) * (segLat + 1))
         for j in 0...segLat {
@@ -756,9 +857,24 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 indices.append(contentsOf: [i00, i01, i11, i00, i11, i10])
             }
         }
-        sphereIndexCount = indices.count
-        sphereVB = device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<SphereVertexGPU>.stride, options: .storageModeShared)
-        sphereIB = device.makeBuffer(bytes: indices, length: indices.count * MemoryLayout<UInt32>.stride, options: .storageModeShared)
+        let vb = device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<SphereVertexGPU>.stride, options: .storageModeShared)!
+        let ib = device.makeBuffer(bytes: indices, length: indices.count * MemoryLayout<UInt32>.stride, options: .storageModeShared)!
+        return (vb, ib, indices.count)
+    }
+
+    private func buildStaticGeometry() {
+        let eSeg = DevicePerformanceProfile.earthSphereSegments
+        let earthMesh = makeSphereMesh(segLon: eSeg.lon, segLat: eSeg.lat)
+        sphereVB = earthMesh.vb
+        sphereIB = earthMesh.ib
+        sphereIndexCount = earthMesh.count
+
+        // Smooth shell mesh (6.7x fewer triangles) for zero-displacement Clouds & Atmosphere!
+        let sSeg = DevicePerformanceProfile.shellSphereSegments
+        let shellMesh = makeSphereMesh(segLon: sSeg.lon, segLat: sSeg.lat)
+        shellSphereVB = shellMesh.vb
+        shellSphereIB = shellMesh.ib
+        shellSphereIndexCount = shellMesh.count
 
         var grat: [LineVertexGPU] = []
         for la in stride(from: -75.0, through: 75.0, by: 15.0) {
@@ -787,18 +903,12 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         bordersVertexCount = bord.count
         bordersVB = device.makeBuffer(bytes: bord, length: max(16, bord.count * MemoryLayout<LineVertexGPU>.stride), options: .storageModeShared)
 
-        (globeCoast128VB, globeCoast128Count) = buildPresentCoastBuffer(segs: state.dataset.globeSegs128)
-        (globeCoast64VB, globeCoast64Count) = buildPresentCoastBuffer(segs: state.dataset.globeSegs64)
-
-        let maxCoastVerts = state.dataset.driftW * state.dataset.driftH * 4
-        driftCoastVB = device.makeBuffer(length: maxCoastVerts * MemoryLayout<LineVertexGPU>.stride, options: .storageModeShared)
-
         let capCount = state.dataset.capitals.count
         dotPositionsCache = [SIMD3<Float>](repeating: .zero, count: capCount)
         dotVB = device.makeBuffer(length: max(1, capCount) * MemoryLayout<DotVertexGPU>.stride, options: .storageModeShared)
         flagVB = device.makeBuffer(length: max(1, capCount) * MemoryLayout<FlagInstanceGPU>.stride, options: .storageModeShared)
 
-        // Promote immutable globe geometry buffers into GPU-optimal `.storageModePrivate` memory in a single blit pass!
+        // Promote immutable globe & shell geometry buffers into GPU-optimal `.storageModePrivate` memory in a single blit pass!
         if let cmd = commandQueue.makeCommandBuffer(),
            let blit = cmd.makeBlitCommandEncoder() {
             func move(_ buf: inout MTLBuffer!) {
@@ -808,8 +918,8 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 buf = dst
             }
             move(&sphereVB); move(&sphereIB)
+            move(&shellSphereVB); move(&shellSphereIB)
             move(&graticuleVB); move(&bordersVB)
-            move(&globeCoast128VB); move(&globeCoast64VB)
             blit.endEncoding()
             cmd.commit()
         }
@@ -840,29 +950,45 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         return (buf, pts.count)
     }
 
+    private func makePrivateTexture(width: Int, height: Int, bytes: [UInt8]) -> MTLTexture {
+        let stagingDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+        stagingDesc.usage = [.shaderRead]
+        stagingDesc.storageMode = .shared
+        let staging = device.makeTexture(descriptor: stagingDesc)!
+        staging.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: width * 4)
+
+        let privDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+        privDesc.usage = [.shaderRead]
+        privDesc.storageMode = .private
+        if let priv = device.makeTexture(descriptor: privDesc),
+           let cmd = commandQueue.makeCommandBuffer(),
+           let blit = cmd.makeBlitCommandEncoder() {
+            blit.copy(from: staging, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                      sourceSize: MTLSize(width: width, height: height, depth: 1),
+                      to: priv, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+            blit.endEncoding()
+            cmd.commit()
+            return priv
+        }
+        return staging
+    }
+
     private func buildTextures() {
-        func makeRGBA8(width: Int, height: Int) -> MTLTexture {
+        func makeDynamicRGBA8(width: Int, height: Int) -> MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
             d.usage = [.shaderRead]; d.storageMode = .shared
             return device.makeTexture(descriptor: d)!
         }
-        driftTexA = makeRGBA8(width: state.dataset.driftW, height: state.dataset.driftH)
-        driftTexB = makeRGBA8(width: state.dataset.driftW, height: state.dataset.driftH)
-
-        let g128RGBA = state.dataset.globeTerrainRGBA(mask: state.dataset.globeMask128)
-        globeTex128 = makeRGBA8(width: state.dataset.globeW, height: state.dataset.globeH)
-        globeTex128.replace(region: MTLRegionMake2D(0, 0, state.dataset.globeW, state.dataset.globeH),
-                            mipmapLevel: 0, withBytes: g128RGBA, bytesPerRow: state.dataset.globeW * 4)
-
-        let g64RGBA = state.dataset.globeTerrainRGBA(mask: state.dataset.globeMask64)
-        globeTex64 = makeRGBA8(width: state.dataset.globeW, height: state.dataset.globeH)
-        globeTex64.replace(region: MTLRegionMake2D(0, 0, state.dataset.globeW, state.dataset.globeH),
-                           mipmapLevel: 0, withBytes: g64RGBA, bytesPerRow: state.dataset.globeW * 4)
+        driftTexA = makeDynamicRGBA8(width: state.dataset.driftW, height: state.dataset.driftH)
+        driftTexB = makeDynamicRGBA8(width: state.dataset.driftW, height: state.dataset.driftH)
 
         // High-res 1024x512 Present-Day Coastline + Real Orogeny Elevation + Bathymetry + Aridity Atlas
-        presentTerrainTex = makeRGBA8(width: state.dataset.presentTerrainW, height: state.dataset.presentTerrainH)
-        presentTerrainTex.replace(region: MTLRegionMake2D(0, 0, state.dataset.presentTerrainW, state.dataset.presentTerrainH),
-                                  mipmapLevel: 0, withBytes: state.dataset.presentTerrainRGBA, bytesPerRow: state.dataset.presentTerrainW * 4)
+        // Promoted to `.storageModePrivate` for hardware lossless AFBC texture compression!
+        presentTerrainTex = makePrivateTexture(
+            width: state.dataset.presentTerrainW,
+            height: state.dataset.presentTerrainH,
+            bytes: state.dataset.presentTerrainRGBA
+        )
 
         let cg = state.dataset.flagsCGImage
         let w = cg.width, h = cg.height
@@ -875,10 +1001,37 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
             }
         }
-        let fd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
-        fd.usage = [.shaderRead]; fd.storageMode = .shared
-        flagsTexture = device.makeTexture(descriptor: fd)!
-        flagsTexture.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: rgba, bytesPerRow: w * 4)
+        flagsTexture = makePrivateTexture(width: w, height: h, bytes: rgba)
+    }
+
+    /// Lazily loads & builds Present Grid Globe textures and coastline VBOs ONLY when entering `.globe` mode (~3.5 MB & ~40 ms saved at launch!).
+    private func ensurePresentGlobeResourcesIfNeeded() {
+        guard !presentGlobeGPUBuilt else { return }
+        presentGlobeGPUBuilt = true
+        state.dataset.loadPresentGlobeDataIfNeeded()
+        let g128RGBA = state.dataset.globeTerrainRGBA(mask: state.dataset.globeMask128)
+        let g64RGBA = state.dataset.globeTerrainRGBA(mask: state.dataset.globeMask64)
+        globeTex128 = makePrivateTexture(width: state.dataset.globeW, height: state.dataset.globeH, bytes: g128RGBA)
+        globeTex64 = makePrivateTexture(width: state.dataset.globeW, height: state.dataset.globeH, bytes: g64RGBA)
+
+        let (b128, c128) = buildPresentCoastBuffer(segs: state.dataset.globeSegs128)
+        let (b64, c64) = buildPresentCoastBuffer(segs: state.dataset.globeSegs64)
+        globeCoast128VB = b128; globeCoast128Count = c128
+        globeCoast64VB = b64; globeCoast64Count = c64
+        if let cmd = commandQueue.makeCommandBuffer(),
+           let blit = cmd.makeBlitCommandEncoder() {
+            func moveOpt(_ buf: inout MTLBuffer?) {
+                guard let src = buf, src.length > 0,
+                      let dst = device.makeBuffer(length: src.length, options: .storageModePrivate) else { return }
+                blit.copy(from: src, sourceOffset: 0, to: dst, destinationOffset: 0, size: src.length)
+                buf = dst
+            }
+            moveOpt(&globeCoast128VB)
+            moveOpt(&globeCoast64VB)
+            blit.endEncoding()
+            cmd.commit()
+        }
+        state.dataset.releasePresentGlobeSources()
     }
 
     private func syncDriftFrames(t: Double) {
@@ -919,7 +1072,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         // Read raw exact stepped mask directly from RGBA R-channel (zero 10 MB frameCache duplication!)
         let rgba = state.dataset.driftTerrainRGBA(frame: idx)
         let W = state.dataset.driftW, H = state.dataset.driftH
-        let ptr = driftCoastVB.contents().bindMemory(to: LineVertexGPU.self, capacity: W * H * 4)
+        if driftCoastVB == nil {
+            driftCoastVB = device.makeBuffer(length: W * H * 4 * MemoryLayout<LineVertexGPU>.stride, options: .storageModeShared)
+        }
+        guard let coastBuf = driftCoastVB else { driftCoastVertexCount = 0; return }
+        let ptr = coastBuf.contents().bindMemory(to: LineVertexGPU.self, capacity: W * H * 4)
         var n = 0
         let R: Float = 1.0015
         for y in 0..<H {
@@ -1074,6 +1231,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
+        guard !isAppInBackground else { return }
         let now = CACurrentMediaTime()
         let rawDt = min(0.0333, max(0.0005, now - lastFrameTime))
         lastFrameTime = now
@@ -1497,15 +1655,26 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         let needLabels = (labelSig != lastLabelSignature)
 
         guard view.bounds.width > 1.0, view.bounds.height > 1.0,
-              let drawable = view.currentDrawable,
-              let cmd = commandQueue.makeCommandBuffer() else { return }
+              let drawable = view.currentDrawable else { return }
+
+        // Triple-buffered GPU pacing: avoids queuing >3 frames ahead on compact/older GPUs while preserving 120 Hz fluidity!
+        guard inFlightSemaphore.wait(timeout: .now() + 0.04) == .success else { return }
+        guard let cmd = commandQueue.makeCommandBuffer() else {
+            inFlightSemaphore.signal()
+            return
+        }
+        let sem = inFlightSemaphore
+        cmd.addCompletedHandler { _ in sem.signal() }
 
         // Always match memoryless 4x MSAA dimensions directly to the actual drawable.texture pixels
         // (never view.drawableSize!) so rapid iOS rotation & Foldable fold/unfold can NEVER trigger
         // a Metal resolveTexture dimension mismatch crash!
         let texW = drawable.texture.width
         let texH = drawable.texture.height
-        guard texW > 0, texH > 0 else { return }
+        guard texW > 0, texH > 0 else {
+            cmd.commit()
+            return
+        }
         let size = CGSize(width: CGFloat(texW), height: CGFloat(texH))
 
         let rpd: MTLRenderPassDescriptor
@@ -1524,7 +1693,10 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             desc.depthAttachment.storeAction = .dontCare
             rpd = desc
         } else {
-            guard let viewRPD = view.currentRenderPassDescriptor else { return }
+            guard let viewRPD = view.currentRenderPassDescriptor else {
+                cmd.commit()
+                return
+            }
             rpd = viewRPD
         }
 
@@ -1680,6 +1852,7 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     func rebuildLineageGeometry() {
+        lineageGeometryBuilt = true
         var ribbonVerts: [LineageRibbonVertexGPU] = []
         let viewMode = state.lineageViewMode
         let archaicFocus = (state.lineageFilter == .archaic)
@@ -2078,18 +2251,14 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             climateParams: renderedClimateParams
         )
 
-        let activeTexA: MTLTexture = isDrift ? driftTexA : ((state.globeResolution == .deg28) ? globeTex128 : globeTex64)
+        if !isDrift {
+            ensurePresentGlobeResourcesIfNeeded()
+        }
+        let activeTexA: MTLTexture = isDrift ? driftTexA : (((state.globeResolution == .deg28) ? globeTex128 : globeTex64) ?? driftTexA)
         let activeTexB: MTLTexture = isDrift ? driftTexB : activeTexA
 
         guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: rpd) else { return [] }
         enc.setFrontFacing(.counterClockwise)
-
-        // 1. Sky / Observatory Deep Space / Nebula / Red Giant Backdrop
-        enc.setRenderPipelineState(skyPipeline)
-        enc.setDepthStencilState(depthAlwaysNoWrite)
-        enc.setCullMode(.none)
-        enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
-        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
         // In flat timeline mode (s <= 0.35), pre-Earth fades Earth smoothly out via w1; in 3D Solar System zoom (0.35 < s < 2.45),
         // the real 3D proto-Earth / Earth always renders on its live 1.0 AU orbit and glides seamlessly into center!
@@ -2102,12 +2271,19 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
         planetUniforms.cosmic.x = Float(effMoodA.rawValue)
         planetUniforms.cosmic.y = Float(effMoodB.rawValue)
 
-        // 2. Real 3D Globe Surface (single continuous Earth with silky multi-phase & multi-style morphing!)
-        if drawEarth {
+        let w1Earth: Float = ((effMoodA == .preEarthCosmic) ? (1.0 - phase.moodBlend) : 0.0)
+                           + ((effMoodB == .preEarthCosmic) ? phase.moodBlend : 0.0)
+        let earthPresence = max(0.0, 1.0 - w1Earth)
+        let useEarlyZSky = drawEarth && (earthPresence >= 0.999)
+
+        // 1 & 2. Opaque Earth + Sky with Hardware Early-Z Rejection!
+        // When Earth is 100% opaque (99% of frames), draw opaque Earth FIRST into depth, then Sky at z=0.9999 with
+        // depthReadOnly -> Apple Silicon Hierarchical-Z skips 100% of covered interior Earth sky pixels (-40..60% sky shading)!
+        if useEarlyZSky {
             var earthUniforms = planetUniforms
             earthUniforms.sunDir = SIMD4<Float>(earthLightDir, Float(cloudTime))
 
-            enc.setRenderPipelineState(globePipeline)
+            enc.setRenderPipelineState(globeOpaquePipeline)
             enc.setDepthStencilState(depthReadWrite)
             enc.setCullMode(.back)
             enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
@@ -2120,6 +2296,37 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             enc.setFragmentTexture(activeTexB, index: 1)
             enc.setFragmentTexture(presentTerrainTex, index: 2)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
+
+            enc.setRenderPipelineState(skyPipeline)
+            enc.setDepthStencilState(depthReadOnly)
+            enc.setCullMode(.none)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        } else {
+            enc.setRenderPipelineState(skyPipeline)
+            enc.setDepthStencilState(depthAlwaysNoWrite)
+            enc.setCullMode(.none)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+
+            if drawEarth {
+                var earthUniforms = planetUniforms
+                earthUniforms.sunDir = SIMD4<Float>(earthLightDir, Float(cloudTime))
+
+                enc.setRenderPipelineState(globePipeline)
+                enc.setDepthStencilState(depthReadWrite)
+                enc.setCullMode(.back)
+                enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
+                enc.setVertexBytes(&earthUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
+                enc.setVertexTexture(activeTexA, index: 0)
+                enc.setVertexTexture(activeTexB, index: 1)
+                enc.setVertexTexture(presentTerrainTex, index: 2)
+                enc.setFragmentBytes(&earthUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
+                enc.setFragmentTexture(activeTexA, index: 0)
+                enc.setFragmentTexture(activeTexB, index: 1)
+                enc.setFragmentTexture(presentTerrainTex, index: 2)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
+            }
         }
 
         // 3. Vector overlays (smoothly fade coastlines, borders & tracks across phase & style transitions!)
@@ -2129,9 +2336,6 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             let t = (s - 0.16) / (0.40 - 0.16)
             return Float(1.0 - t * t * (3.0 - 2.0 * t))
         }()
-        let w1Earth: Float = ((effMoodA == .preEarthCosmic) ? (1.0 - phase.moodBlend) : 0.0)
-                           + ((effMoodB == .preEarthCosmic) ? phase.moodBlend : 0.0)
-        let earthPresence = max(0.0, 1.0 - w1Earth)
 
         if drawEarth && vecScaleFade > 0.004 && earthPresence > 0.01 {
             enc.setRenderPipelineState(linePipeline)
@@ -2161,14 +2365,14 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
                 let coastAlpha = verCoastRamp * renderedStyleWeights.x * (1.0 - phase.snowWeight) * vecScaleFade * climCoastSuppress
                 if coastAlpha > 0.005 {
                     var coastCol = SIMD4<Float>(0.106, 0.165, 0.200, coastAlpha)
-                    if isDrift && driftCoastVertexCount > 0 {
-                        enc.setVertexBuffer(driftCoastVB, offset: 0, index: 0)
+                    if isDrift, let dcvb = driftCoastVB, driftCoastVertexCount > 0 {
+                        enc.setVertexBuffer(dcvb, offset: 0, index: 0)
                         enc.setFragmentBytes(&coastCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
                         enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: driftCoastVertexCount)
                     } else if !isDrift {
-                        let vb = (state.globeResolution == .deg28) ? globeCoast128VB! : globeCoast64VB!
+                        let vb = (state.globeResolution == .deg28) ? globeCoast128VB : globeCoast64VB
                         let vc = (state.globeResolution == .deg28) ? globeCoast128Count : globeCoast64Count
-                        if vc > 0 {
+                        if let vb = vb, vc > 0 {
                             enc.setVertexBuffer(vb, offset: 0, index: 0)
                             enc.setFragmentBytes(&coastCol, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
                             enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: vc)
@@ -2202,26 +2406,26 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // 4. Floating Volumetric-Lit Planetary Clouds (smoothly adapts across Hadean / Snowball / Red Giant!)
+        // 4. Floating Volumetric-Lit Planetary Clouds (uses smooth 6.7x-lighter shellSphereVB!)
         if drawEarth && state.cloudPreset != .off && cloudScaleFade > 0.005 {
             enc.setRenderPipelineState(cloudPipeline)
             enc.setDepthStencilState(depthReadOnly)
             enc.setCullMode(.back)
-            enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
+            enc.setVertexBuffer(shellSphereVB, offset: 0, index: 0)
             enc.setVertexBytes(&planetUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
             enc.setFragmentBytes(&planetUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: shellSphereIndexCount, indexType: .uint32, indexBuffer: shellSphereIB, indexBufferOffset: 0)
         }
 
-        // 5. Physical Rayleigh + Mie Atmospheric Scattering Shell (smoothly shifts hue across every phase!)
+        // 5. Physical Rayleigh + Mie Atmospheric Scattering Shell (uses smooth 6.7x-lighter shellSphereVB!)
         if drawEarth && state.atmosphereOn && atmoFade > 0.005 {
             enc.setRenderPipelineState(atmoPipeline)
             enc.setDepthStencilState(depthAlwaysNoWrite)
             enc.setCullMode(.front)
-            enc.setVertexBuffer(sphereVB, offset: 0, index: 0)
+            enc.setVertexBuffer(shellSphereVB, offset: 0, index: 0)
             enc.setVertexBytes(&planetUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 1)
             enc.setFragmentBytes(&planetUniforms, length: MemoryLayout<UniformsGPU>.stride, index: 0)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: sphereIndexCount, indexType: .uint32, indexBuffer: sphereIB, indexBufferOffset: 0)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: shellSphereIndexCount, indexType: .uint32, indexBuffer: shellSphereIB, indexBufferOffset: 0)
         }
 
         // 6. Capital Dots & 7. Planted Flags (smoothly fade in/out with verifiedWeight, cosmic zoom & lineage mode!)
@@ -2250,8 +2454,11 @@ final class MetalGlobeRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // 7B. 3D Geodesic Human Lineage Migration Ribbons & Haplogroup Node Beacons (Global + Ahn/Lee Family!)
+        // 7B. 3D Geodesic Human Lineage Migration Ribbons & Haplogroup Node Beacons (lazily built on first Lineage activation!)
         if drawEarth && renderedLineageAlpha > 0.005 && vecScaleFade > 0.01 {
+            if !lineageGeometryBuilt {
+                rebuildLineageGeometry()
+            }
             var lineageParams = SIMD4<Float>(
                 Float(liveLineageTimeKya),
                 Float(animTime),

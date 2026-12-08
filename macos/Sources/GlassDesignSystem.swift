@@ -1,5 +1,54 @@
 import SwiftUI
 
+// MARK: - 100% Optical Crystal Glass Style (Balanced Crystal vs Ultra-Clear Crystal)
+
+enum CrystalGlassStyle: String, CaseIterable, Identifiable {
+    case balanced
+    case ultraClear
+
+    var id: String { rawValue }
+
+    var sfSymbol: String {
+        switch self {
+        case .balanced:   return "diamond.lefthalf.filled"
+        case .ultraClear: return "diamond"
+        }
+    }
+
+    func title(_ lang: AppLang) -> String {
+        switch (self, lang) {
+        case (.balanced, .ko):   return "균형 크리스털"
+        case (.balanced, .en):   return "Balanced Crystal"
+        case (.balanced, .ja):   return "バランス・クリスタル"
+        case (.ultraClear, .ko): return "초투명 크리스털"
+        case (.ultraClear, .en): return "Ultra-Clear Crystal"
+        case (.ultraClear, .ja): return "超透明クリスタル"
+        }
+    }
+
+    func shortTitle(_ lang: AppLang) -> String {
+        switch (self, lang) {
+        case (.balanced, .ko):   return "균형 유리"
+        case (.balanced, .en):   return "Balanced"
+        case (.balanced, .ja):   return "標準ガラス"
+        case (.ultraClear, .ko): return "초투명 유리"
+        case (.ultraClear, .en): return "Ultra-Clear"
+        case (.ultraClear, .ja): return "超透明"
+        }
+    }
+}
+
+private struct CrystalGlassStyleKey: EnvironmentKey {
+    static let defaultValue: CrystalGlassStyle = .balanced
+}
+
+extension EnvironmentValues {
+    var crystalGlassStyle: CrystalGlassStyle {
+        get { self[CrystalGlassStyleKey.self] }
+        set { self[CrystalGlassStyleKey.self] = newValue }
+    }
+}
+
 // MARK: - Luminous Sky-Blue & Rose-Pink Optical Glass Palettes
 
 /// Harmonious sky-blue and rose-pink translucent crystal glass palettes
@@ -73,96 +122,112 @@ enum GlassPalette: Equatable {
     }
 }
 
-// MARK: - Dimensional Opaque Frosted 3D Glass Panel Modifier
+// MARK: - 100% Optical Crystal Liquid Glass Panel & Capsule Modifier
 
-/// Transforms chronology columns, panels, and floating HUD cards into
-/// thick, sculpted, opaque frosted 3D glass slabs with:
-///  1. Frosted architectural ceramic/obsidian opaque-glass body over `.thickMaterial`
-///  2. Soft diagonal surface sheen for convex 3D glass depth
-///  3. Dual-bevel physical glass rim (outer specular edge + recessed inner chamfer)
-///  4. Layered 3D contact shadow + ambient float shadow + delicate sky/pink caustic lift
+/// Transforms chronology columns, panels, top bars, and floating HUD cards into
+/// 100% optical crystal glass slabs supporting TWO live-switchable clarity modes:
+///  - `.balanced`: luminous translucent crystal quartz with high legibility over bright sky & deep space
+///  - `.ultraClear`: pure water-clear optical crystal letting Earth, clouds & galaxies shine straight through
+/// Single-pass composited shadow ensures 60/120 Hz zero-overhead rendering across Mac, iPad & iPhone!
 struct DimensionalFrostedGlassModifier: ViewModifier {
     var cornerRadius: CGFloat
     var palette: GlassPalette
     var isDark: Bool
     var elevated: Bool = true
     var isCapsule: Bool = false
+    @Environment(\.crystalGlassStyle) private var glassStyle
+
+    private var isUltra: Bool { glassStyle == .ultraClear }
 
     func body(content: Content) -> some View {
+        let baseShadowOpacity: Double = isUltra
+            ? (isDark ? 0.34 : 0.08)
+            : (isDark ? 0.42 : 0.11)
+        let shadowRadius: CGFloat = elevated ? (isUltra ? 14 : 18) : (isUltra ? 8 : 11)
+        let shadowY: CGFloat = elevated ? 7 : 4
+
         if isCapsule {
             content
                 .background(capsuleSlab)
                 .overlay(capsuleBevel)
-                .shadow(color: Color.black.opacity(isDark ? 0.44 : 0.11), radius: 3, y: 1.5)
-                .shadow(color: Color.black.opacity(isDark ? 0.48 : 0.14), radius: elevated ? 20 : 12, y: elevated ? 9 : 5)
-                .shadow(color: palette.glow.opacity(isDark ? 0.14 : 0.08), radius: 14, y: 3)
+                .shadow(color: Color.black.opacity(baseShadowOpacity), radius: shadowRadius, y: shadowY)
         } else {
             content
                 .background(roundedSlab)
                 .overlay(roundedBevel)
-                .shadow(color: Color.black.opacity(isDark ? 0.44 : 0.10), radius: 3, y: 1.5)
-                .shadow(color: Color.black.opacity(isDark ? 0.50 : 0.15), radius: elevated ? 22 : 12, y: elevated ? 10 : 5)
-                .shadow(color: palette.glow.opacity(isDark ? 0.14 : 0.08), radius: 16, y: 4)
+                .shadow(color: Color.black.opacity(baseShadowOpacity), radius: shadowRadius, y: shadowY)
         }
     }
 
-    private var frostedBodyGradient: LinearGradient {
-        if isDark {
-            return LinearGradient(
-                stops: [
-                    .init(color: Color(hex: 0x263042).opacity(0.84), location: 0.0),
-                    .init(color: Color(hex: 0x171D2A).opacity(0.88), location: 0.46),
-                    .init(color: Color(hex: 0x101520).opacity(0.92), location: 1.0)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+    private var crystalBodyGradient: LinearGradient {
+        if isUltra {
+            if isDark {
+                return LinearGradient(
+                    stops: [
+                        .init(color: Color(hex: 0x1E2A40).opacity(0.14), location: 0.0),
+                        .init(color: Color(hex: 0x0E1524).opacity(0.10), location: 0.50),
+                        .init(color: palette.core.opacity(0.08), location: 1.0)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            } else {
+                return LinearGradient(
+                    stops: [
+                        .init(color: Color.white.opacity(0.26), location: 0.0),
+                        .init(color: Color(hex: 0xF0F7FF).opacity(0.14), location: 0.52),
+                        .init(color: palette.panelTint(isDark: false).opacity(0.18), location: 1.0)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
         } else {
-            return LinearGradient(
-                stops: [
-                    .init(color: Color.white.opacity(0.90), location: 0.0),
-                    .init(color: Color(hex: 0xF5F8FC).opacity(0.84), location: 0.52),
-                    .init(color: palette.panelTint(isDark: false).opacity(0.86), location: 1.0)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            if isDark {
+                return LinearGradient(
+                    stops: [
+                        .init(color: Color(hex: 0x223048).opacity(0.32), location: 0.0),
+                        .init(color: Color(hex: 0x121928).opacity(0.28), location: 0.52),
+                        .init(color: Color(hex: 0x0C111E).opacity(0.36), location: 1.0)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            } else {
+                return LinearGradient(
+                    stops: [
+                        .init(color: Color.white.opacity(0.46), location: 0.0),
+                        .init(color: Color(hex: 0xF4F9FF).opacity(0.34), location: 0.52),
+                        .init(color: palette.panelTint(isDark: false).opacity(0.40), location: 1.0)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
         }
     }
 
-    private var surfaceSheenGradient: LinearGradient {
+    private var specularGlareGradient: LinearGradient {
         LinearGradient(
             stops: [
-                .init(color: Color.white.opacity(isDark ? 0.11 : 0.58), location: 0.0),
-                .init(color: Color.white.opacity(isDark ? 0.03 : 0.16), location: 0.24),
-                .init(color: Color.clear, location: 0.52),
-                .init(color: palette.core.opacity(isDark ? 0.07 : 0.06), location: 1.0)
+                .init(color: Color.white.opacity(isDark ? (isUltra ? 0.24 : 0.16) : (isUltra ? 0.68 : 0.56)), location: 0.0),
+                .init(color: Color.white.opacity(isDark ? 0.05 : 0.16), location: 0.20),
+                .init(color: Color.clear, location: 0.48),
+                .init(color: palette.core.opacity(isDark ? 0.10 : 0.07), location: 1.0)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
     }
 
-    private var cornerAuraGradient: RadialGradient {
-        RadialGradient(
-            colors: [
-                palette.core.opacity(isDark ? 0.13 : 0.11),
-                Color.clear
-            ],
-            center: .topLeading,
-            startRadius: 4,
-            endRadius: 210
-        )
-    }
-
-    private var outerBevelGradient: LinearGradient {
+    private var prismaticRimGradient: LinearGradient {
         if isDark {
             return LinearGradient(
                 stops: [
-                    .init(color: Color.white.opacity(0.42), location: 0.0),
-                    .init(color: palette.highlight.opacity(0.28), location: 0.28),
-                    .init(color: Color.white.opacity(0.10), location: 0.62),
-                    .init(color: Color.black.opacity(0.52), location: 1.0)
+                    .init(color: Color.white.opacity(isUltra ? 0.72 : 0.56), location: 0.0),
+                    .init(color: palette.highlight.opacity(isUltra ? 0.54 : 0.40), location: 0.28),
+                    .init(color: Color.white.opacity(isUltra ? 0.22 : 0.16), location: 0.60),
+                    .init(color: palette.core.opacity(isUltra ? 0.44 : 0.30), location: 1.0)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -171,9 +236,9 @@ struct DimensionalFrostedGlassModifier: ViewModifier {
             return LinearGradient(
                 stops: [
                     .init(color: Color.white.opacity(0.98), location: 0.0),
-                    .init(color: palette.tintLight.opacity(0.52), location: 0.36),
-                    .init(color: Color.white.opacity(0.65), location: 0.68),
-                    .init(color: Color(hex: 0x64748B).opacity(0.30), location: 1.0)
+                    .init(color: palette.tintLight.opacity(isUltra ? 0.72 : 0.58), location: 0.34),
+                    .init(color: Color.white.opacity(0.80), location: 0.68),
+                    .init(color: palette.core.opacity(isUltra ? 0.38 : 0.26), location: 1.0)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -181,12 +246,12 @@ struct DimensionalFrostedGlassModifier: ViewModifier {
         }
     }
 
-    private var innerChamferGradient: LinearGradient {
+    private var innerRefractionGradient: LinearGradient {
         LinearGradient(
             stops: [
-                .init(color: Color.white.opacity(isDark ? 0.16 : 0.80), location: 0.0),
-                .init(color: Color.clear, location: 0.42),
-                .init(color: palette.highlight.opacity(isDark ? 0.18 : 0.28), location: 1.0)
+                .init(color: Color.white.opacity(isDark ? 0.26 : 0.85), location: 0.0),
+                .init(color: Color.clear, location: 0.38),
+                .init(color: palette.highlight.opacity(isDark ? 0.24 : 0.34), location: 1.0)
             ],
             startPoint: .top,
             endPoint: .bottom
@@ -196,47 +261,254 @@ struct DimensionalFrostedGlassModifier: ViewModifier {
     private var roundedSlab: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return ZStack {
-            shape.fill(.thickMaterial)
-            shape.fill(frostedBodyGradient)
-            shape.fill(cornerAuraGradient)
-            shape.fill(surfaceSheenGradient)
+            shape.fill(.ultraThinMaterial)
+                .opacity(isUltra ? 0.52 : 0.92)
+            shape.fill(crystalBodyGradient)
+            shape.fill(specularGlareGradient)
         }
         .clipShape(shape)
     }
 
     private var roundedBevel: some View {
         let outer = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let inner = RoundedRectangle(cornerRadius: max(2, cornerRadius - 1.5), style: .continuous)
+        let inner = RoundedRectangle(cornerRadius: max(2, cornerRadius - 1.25), style: .continuous)
         return ZStack {
-            outer.strokeBorder(outerBevelGradient, lineWidth: 1.25)
-            inner.strokeBorder(innerChamferGradient, lineWidth: 0.85)
-                .padding(1.25)
+            outer.strokeBorder(prismaticRimGradient, lineWidth: isUltra ? 1.35 : 1.15)
+            inner.strokeBorder(innerRefractionGradient, lineWidth: 0.75)
+                .padding(1.1)
         }
         .allowsHitTesting(false)
     }
 
     private var capsuleSlab: some View {
         ZStack {
-            Capsule().fill(.thickMaterial)
-            Capsule().fill(frostedBodyGradient)
-            Capsule().fill(cornerAuraGradient)
-            Capsule().fill(surfaceSheenGradient)
+            Capsule().fill(.ultraThinMaterial)
+                .opacity(isUltra ? 0.52 : 0.92)
+            Capsule().fill(crystalBodyGradient)
+            Capsule().fill(specularGlareGradient)
         }
         .clipShape(Capsule())
     }
 
     private var capsuleBevel: some View {
         ZStack {
-            Capsule().strokeBorder(outerBevelGradient, lineWidth: 1.25)
-            Capsule().strokeBorder(innerChamferGradient, lineWidth: 0.8)
-                .padding(1.25)
+            Capsule().strokeBorder(prismaticRimGradient, lineWidth: isUltra ? 1.35 : 1.15)
+            Capsule().strokeBorder(innerRefractionGradient, lineWidth: 0.75)
+                .padding(1.1)
         }
         .allowsHitTesting(false)
     }
 }
 
+/// Recessed 100% optical crystal inner chamber for subcards inside chronology panels
+struct CrystalSubcardModifier: ViewModifier {
+    var cornerRadius: CGFloat
+    var tint: Color?
+    var isDark: Bool
+    @Environment(\.crystalGlassStyle) private var glassStyle
+
+    private var isUltra: Bool { glassStyle == .ultraClear }
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return content
+            .background(
+                ZStack {
+                    shape.fill(
+                        isDark
+                        ? Color.white.opacity(isUltra ? 0.045 : 0.075)
+                        : Color.white.opacity(isUltra ? 0.22 : 0.42)
+                    )
+                    if let tint = tint {
+                        shape.fill(tint.opacity(isDark ? (isUltra ? 0.12 : 0.14) : (isUltra ? 0.09 : 0.11)))
+                    }
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(isDark ? 0.11 : 0.52),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                }
+            )
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(isDark ? (isUltra ? 0.34 : 0.24) : 0.90),
+                            (tint ?? Color.white).opacity(isDark ? 0.22 : 0.20)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: isUltra ? 0.95 : 0.8
+                )
+            )
+    }
+}
+
+/// 100% Optical Crystal Glass Interactive Button Style (replaces opaque `.bordered` / `.borderedProminent` / solid pills!)
+/// - `active == false`: clear luminous crystal capsule with specular glass highlight + Fresnel rim
+/// - `active == true`: glowing tinted Gem Crystal (sky-blue, rose-pink, or custom accent) with top lens gloss & tactile spring press
+struct CrystalGlassButtonStyle: ButtonStyle {
+    var palette: GlassPalette = .sky
+    var isDark: Bool
+    var active: Bool = false
+    var accentOverride: Color? = nil
+    var horizontalPadding: CGFloat = 9
+    var verticalPadding: CGFloat = 5
+    var circular: Bool = false
+    @Environment(\.crystalGlassStyle) private var glassStyle
+
+    private var isUltra: Bool { glassStyle == .ultraClear }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let gemTint = accentOverride ?? palette.deep(isDark: isDark)
+        let pressed = configuration.isPressed
+        let bodyView = configuration.label
+            .padding(.horizontal, circular ? verticalPadding : horizontalPadding)
+            .padding(.vertical, verticalPadding)
+            .foregroundStyle(active ? Color.white : Color.primary)
+            .shadow(color: active ? Color.black.opacity(0.28) : (isUltra && isDark ? Color.black.opacity(0.45) : .clear),
+                    radius: active ? 1.5 : 1.0, y: 0.5)
+            .background {
+                if circular {
+                    crystalSurface(shape: Circle(), gemTint: gemTint, pressed: pressed)
+                } else {
+                    crystalSurface(shape: Capsule(), gemTint: gemTint, pressed: pressed)
+                }
+            }
+            .overlay {
+                if circular {
+                    crystalRim(shape: Circle(), gemTint: gemTint)
+                } else {
+                    crystalRim(shape: Capsule(), gemTint: gemTint)
+                }
+            }
+            .scaleEffect(pressed ? 0.95 : 1.0)
+            .animation(.spring(response: 0.18, dampingFraction: 0.78), value: pressed)
+
+        return bodyView
+    }
+
+    @ViewBuilder
+    private func crystalSurface<S: InsettableShape>(shape: S, gemTint: Color, pressed: Bool) -> some View {
+        ZStack {
+            if active {
+                // Luminous translucent Gem Crystal fill
+                shape.fill(.ultraThinMaterial)
+                    .opacity(isUltra ? 0.45 : 0.72)
+                shape.fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: gemTint.opacity(isUltra ? 0.62 : 0.76), location: 0.0),
+                            .init(color: gemTint.opacity(isUltra ? 0.46 : 0.62), location: 0.55),
+                            .init(color: gemTint.opacity(isUltra ? 0.72 : 0.86), location: 1.0)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            } else {
+                // Pure clear crystal water-glass surface
+                shape.fill(
+                    isDark
+                    ? Color.white.opacity(pressed ? 0.20 : (isUltra ? 0.075 : 0.11))
+                    : Color.white.opacity(pressed ? 0.62 : (isUltra ? 0.28 : 0.44))
+                )
+            }
+            // Top convex specular crystal reflection arc
+            shape.fill(
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.white.opacity(active ? 0.44 : (isDark ? 0.20 : 0.72)), location: 0.0),
+                        .init(color: Color.white.opacity(active ? 0.10 : 0.04), location: 0.46),
+                        .init(color: Color.clear, location: 0.54)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+        }
+        .clipShape(shape)
+        .shadow(color: active ? gemTint.opacity(isDark ? 0.42 : 0.26) : Color.clear, radius: active ? 7 : 0, y: 2)
+    }
+
+    private func crystalRim<S: InsettableShape>(shape: S, gemTint: Color) -> some View {
+        shape.strokeBorder(
+            LinearGradient(
+                stops: [
+                    .init(color: Color.white.opacity(active ? 0.85 : (isDark ? 0.48 : 0.95)), location: 0.0),
+                    .init(color: (active ? gemTint : palette.highlight).opacity(active ? 0.65 : (isDark ? 0.30 : 0.45)), location: 0.52),
+                    .init(color: Color.white.opacity(active ? 0.50 : (isDark ? 0.18 : 0.55)), location: 1.0)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            lineWidth: active ? 1.1 : 0.9
+        )
+        .allowsHitTesting(false)
+    }
+}
+
+/// 100% Optical Crystal Floating Chip for 3D-projected astronomical, future-city & human-lineage badges
+struct CrystalChipModifier: ViewModifier {
+    var accent: Color
+    var prominent: Bool
+    var cornerRadius: CGFloat = 8
+    @Environment(\.crystalGlassStyle) private var glassStyle
+
+    private var isUltra: Bool { glassStyle == .ultraClear }
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return content
+            .background(
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                        .opacity(isUltra ? 0.52 : 0.86)
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                Color(hex: 0x0B1222).opacity(isUltra ? (prominent ? 0.28 : 0.18) : (prominent ? 0.52 : 0.38)),
+                                accent.opacity(prominent ? 0.18 : 0.08)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    shape.fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.24), Color.clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+                }
+                .clipShape(shape)
+            )
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(prominent ? 0.72 : 0.42),
+                            accent.opacity(prominent ? 0.82 : 0.48)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: prominent ? 1.15 : 0.85
+                )
+            )
+            .shadow(color: Color.black.opacity(0.28), radius: 5, y: 2)
+    }
+}
+
 extension View {
-    /// Dimensional opaque frosted 3D glass container for chronology columns & cards
+    /// 100% Optical Crystal Glass container for chronology columns, HUD cards & panels
     func dimensionalFrostedGlass(
         cornerRadius: CGFloat = 16,
         palette: GlassPalette = .pink,
@@ -252,7 +524,7 @@ extension View {
         ))
     }
 
-    /// Dimensional opaque frosted 3D glass capsule for floating transport pills
+    /// 100% Optical Crystal Glass capsule for floating transport & navigation bars
     func dimensionalFrostedCapsule(
         palette: GlassPalette = .pink,
         isDark: Bool,
@@ -267,50 +539,77 @@ extension View {
         ))
     }
 
-    /// Subtle sculpted opaque frosted-glass inset subcard inside a chronology panel
+    /// Recessed 100% optical crystal inset subcard inside a chronology panel
     func frostedSubcard(
         cornerRadius: CGFloat = 9,
         tint: Color? = nil,
         isDark: Bool
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        modifier(CrystalSubcardModifier(cornerRadius: cornerRadius, tint: tint, isDark: isDark))
+    }
+
+    /// 100% Optical Crystal floating chip for 3D space, future city & human lineage badges
+    func crystalChip(
+        accent: Color,
+        prominent: Bool = false,
+        cornerRadius: CGFloat = 8
+    ) -> some View {
+        modifier(CrystalChipModifier(accent: accent, prominent: prominent, cornerRadius: cornerRadius))
+    }
+
+    /// Optical crystal capsule label styling for menus & segmented pills (matches CrystalGlassButtonStyle)
+    func crystalPillSurface(
+        palette: GlassPalette = .sky,
+        isDark: Bool,
+        active: Bool = false,
+        accentOverride: Color? = nil,
+        glassStyle: CrystalGlassStyle = .balanced
+    ) -> some View {
+        let isUltra = (glassStyle == .ultraClear)
+        let gemTint = accentOverride ?? palette.deep(isDark: isDark)
         return self
+            .foregroundStyle(active ? Color.white : Color.primary)
             .background(
                 ZStack {
-                    shape.fill(
-                        isDark
-                        ? Color.white.opacity(0.065)
-                        : Color.white.opacity(0.68)
-                    )
-                    if let tint = tint {
-                        shape.fill(tint.opacity(isDark ? 0.10 : 0.08))
+                    if active {
+                        Capsule().fill(.ultraThinMaterial).opacity(isUltra ? 0.45 : 0.72)
+                        Capsule().fill(
+                            LinearGradient(
+                                colors: [gemTint.opacity(isUltra ? 0.62 : 0.76), gemTint.opacity(isUltra ? 0.48 : 0.64)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    } else {
+                        Capsule().fill(
+                            isDark
+                            ? Color.white.opacity(isUltra ? 0.075 : 0.11)
+                            : Color.white.opacity(isUltra ? 0.28 : 0.44)
+                        )
                     }
-                    shape.fill(
+                    Capsule().fill(
                         LinearGradient(
-                            colors: [
-                                Color.white.opacity(isDark ? 0.06 : 0.45),
-                                Color.clear
-                            ],
+                            colors: [Color.white.opacity(active ? 0.42 : (isDark ? 0.18 : 0.68)), Color.clear],
                             startPoint: .top,
-                            endPoint: .bottom
+                            endPoint: .center
                         )
                     )
                 }
+                .clipShape(Capsule())
             )
             .overlay(
-                shape.strokeBorder(
+                Capsule().strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(isDark ? 0.18 : 0.85),
-                            (tint ?? Color.primary).opacity(isDark ? 0.14 : 0.12)
+                            Color.white.opacity(active ? 0.85 : (isDark ? 0.45 : 0.94)),
+                            (active ? gemTint : palette.highlight).opacity(active ? 0.65 : 0.36)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.8
+                    lineWidth: active ? 1.1 : 0.85
                 )
             )
-            .shadow(color: Color.black.opacity(isDark ? 0.22 : 0.045), radius: 4, y: 1.5)
     }
 }
 

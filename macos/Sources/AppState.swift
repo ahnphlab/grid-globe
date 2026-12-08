@@ -136,6 +136,11 @@ final class AppState: ObservableObject {
             renderer?.markDirty()
         }
     }
+    @Published var glassStyle: CrystalGlassStyle = .balanced {
+        didSet {
+            UserDefaults.standard.set(glassStyle.rawValue, forKey: "gridGlobe.glassStyle")
+        }
+    }
     @Published var cloudPreset: CloudPreset = .subtle {
         didSet { renderer?.markDirty() }
     }
@@ -385,6 +390,10 @@ final class AppState: ObservableObject {
         if let savedStyle = UserDefaults.standard.string(forKey: "gridGlobe.continentStyle"),
            let cs = ContinentStyle(rawValue: savedStyle) {
             self.continentStyle = cs
+        }
+        if let savedGlass = UserDefaults.standard.string(forKey: "gridGlobe.glassStyle"),
+           let gs = CrystalGlassStyle(rawValue: savedGlass) {
+            self.glassStyle = gs
         }
 
         // Start automatic unified playback right from the Beginning of the Universe (Big Bang -13.80 Ga -> Present Earth)

@@ -111,12 +111,46 @@ struct CosmicRightColumnView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
             .padding(.horizontal, 4)
-            .background(active ? tabTint.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(active ? tabTint.opacity(0.55) : Color.clear, lineWidth: 1)
+            .background(
+                ZStack {
+                    if active {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [tabTint.opacity(isDark ? 0.52 : 0.68), tabTint.opacity(isDark ? 0.34 : 0.50)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.42), Color.clear],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                )
+                            )
+                    } else {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color.white.opacity(isDark ? 0.04 : 0.22))
+                    }
+                }
             )
-            .foregroundStyle(active ? tabTint : .secondary)
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: active
+                                ? [Color.white.opacity(0.82), tabTint.opacity(0.68)]
+                                : [Color.white.opacity(isDark ? 0.16 : 0.55), Color.clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: active ? 1.0 : 0.7
+                    )
+            )
+            .foregroundStyle(active ? Color.white : Color.primary.opacity(0.80))
+            .shadow(color: active ? tabTint.opacity(isDark ? 0.38 : 0.24) : .clear, radius: 5, y: 1.5)
         }
         .buttonStyle(.plain)
     }

@@ -160,6 +160,21 @@ struct GridGlobeApp: App {
                         Button(l.badge) { state.lang = l }
                     }
                 }
+                Menu(state.l10n.pick("크리스털 글래스 UI", "Crystal Glass UI", "クリスタルガラスUI")) {
+                    ForEach(CrystalGlassStyle.allCases) { gs in
+                        Button(gs.title(state.lang)) {
+                            withAnimation(.easeInOut(duration: 0.22)) { state.glassStyle = gs }
+                        }
+                    }
+                    Divider()
+                    Button(state.l10n.pick("크리스털 글래스 전환 (균형 ↔ 초투명)", "Toggle Crystal Glass (Balanced ↔ Ultra-Clear)", "クリスタルガラス切替")) {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            state.glassStyle = (state.glassStyle == .balanced) ? .ultraClear : .balanced
+                        }
+                    }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                }
+
                 Menu(state.l10n.themeTitle) {
                     Button(state.l10n.themeSystem) { state.theme = .system }
                     Button(state.l10n.themeLight) { state.theme = .light }

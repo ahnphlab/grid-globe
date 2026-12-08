@@ -174,7 +174,8 @@ struct MetalGlobeView: NSViewRepresentable {
         }
         let maxHz = NSScreen.main?.maximumFramesPerSecond ?? 60
         let clampedHz = max(60, min(120, maxHz))
-        view.preferredFramesPerSecond = clampedHz
+        let targetHz = DevicePerformanceProfile.targetMaxFPS(hardwareMaxHz: clampedHz)
+        view.preferredFramesPerSecond = targetHz
         view.autoResizeDrawable = true
         view.enableSetNeedsDisplay = false
         view.isPaused = false
@@ -183,7 +184,8 @@ struct MetalGlobeView: NSViewRepresentable {
         view.renderer = renderer
         view.state = state
         view.delegate = renderer
-        renderer?.nativeMaxHz = clampedHz
+        renderer?.hardwareMaxHz = clampedHz
+        renderer?.nativeMaxHz = targetHz
         renderer?.mtkView = view
         return view
     }
@@ -315,12 +317,18 @@ final class TouchMTKView: MTKView, UIGestureRecognizerDelegate {
     }
 
     private func refreshDisplayHz() {
-        if let maxHz = window?.windowScene?.screen.maximumFramesPerSecond {
-            let clamped = max(60, min(120, maxHz))
-            if preferredFramesPerSecond != clamped {
-                preferredFramesPerSecond = clamped
+        if let screen = window?.windowScene?.screen {
+            let hwHz = max(60, min(120, screen.maximumFramesPerSecond))
+            renderer?.hardwareMaxHz = hwHz
+            let targetHz = DevicePerformanceProfile.targetMaxFPS(hardwareMaxHz: hwHz)
+            if preferredFramesPerSecond != targetHz {
+                preferredFramesPerSecond = targetHz
             }
-            renderer?.nativeMaxHz = clamped
+            renderer?.nativeMaxHz = targetHz
+            let targetScale = DevicePerformanceProfile.targetContentScale(nativeScale: screen.nativeScale)
+            if abs(contentScaleFactor - targetScale) > 0.05 {
+                contentScaleFactor = targetScale
+            }
         }
     }
 }
@@ -343,9 +351,13 @@ struct MetalGlobeView: UIViewRepresentable {
             view.sampleCount = 4
             view.depthStencilPixelFormat = .depth32Float
         }
-        let sceneMaxHz = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.maximumFramesPerSecond ?? 120
-        let clampedHz = max(60, min(120, sceneMaxHz))
-        view.preferredFramesPerSecond = clampedHz
+        let sceneScreen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen
+        let hwHz = max(60, min(120, sceneScreen?.maximumFramesPerSecond ?? 120))
+        let targetHz = DevicePerformanceProfile.targetMaxFPS(hardwareMaxHz: hwHz)
+        view.preferredFramesPerSecond = targetHz
+        if let nativeScale = sceneScreen?.nativeScale {
+            view.contentScaleFactor = DevicePerformanceProfile.targetContentScale(nativeScale: nativeScale)
+        }
         view.autoResizeDrawable = true
         view.enableSetNeedsDisplay = false
         view.isPaused = false
@@ -355,7 +367,8 @@ struct MetalGlobeView: UIViewRepresentable {
         view.state = state
         view.delegate = renderer
         view.installGestures()
-        renderer?.nativeMaxHz = clampedHz
+        renderer?.hardwareMaxHz = hwHz
+        renderer?.nativeMaxHz = targetHz
         renderer?.mtkView = view
         return view
     }

@@ -76,10 +76,14 @@ struct FlatMapItem: Identifiable {
 enum DownsampledImageLoader {
     private static let thumbCache: NSCache<NSString, PlatformImage> = {
         let c = NSCache<NSString, PlatformImage>()
-        c.countLimit = 48
-        c.totalCostLimit = 24 * 1024 * 1024 // <= 24 MB hard ceiling
+        c.countLimit = DevicePerformanceProfile.isCompactRAM ? 24 : 48
+        c.totalCostLimit = DevicePerformanceProfile.thumbCacheLimitBytes
         return c
     }()
+
+    static func purgeAll() {
+        thumbCache.removeAllObjects()
+    }
 
     static func thumbnail(at url: URL, maxPixelSize: Int) -> PlatformImage? {
         let key = "\(url.path)#\(maxPixelSize)" as NSString
@@ -112,11 +116,13 @@ final class GridGlobeDataset {
     private var terrainFrameTable: [(offset: Int, size: Int)] = []
     private var terrainCodec: UInt32 = 0
 
-    // Bounded 28-frame LRU sliding cache (~3.5 MB ceiling vs 50+ MB unbounded cache!)
+    // Hardware-tuned bounded LRU sliding cache (1.5–3.5 MB ceiling across all devices!)
     private let cacheLock = NSLock()
+    private let decodeLock = NSLock()
+    private var planarScratch: [UInt8] = []
     private var rgbaCache: [Int: [UInt8]] = [:]
     private var rgbaLRU: [Int] = []
-    private let maxCachedFrames = 28
+    private let maxCachedFrames: Int = DevicePerformanceProfile.maxCachedDriftFrames
     private let prefetchQueue = DispatchQueue(label: "com.gridglobe.driftPrefetch", qos: .utility)
 
     let presentTerrainW: Int = 1024
@@ -130,12 +136,13 @@ final class GridGlobeDataset {
     let flagsImage: PlatformImage
     let flagsCGImage: CGImage
 
-    let globeW: Int
-    let globeH: Int
-    private(set) var globeMask128: [UInt8]
-    private(set) var globeMask64: [UInt8]
-    private(set) var globeSegs128: [Int]
-    private(set) var globeSegs64: [Int]
+    private(set) var globeW: Int = 512
+    private(set) var globeH: Int = 256
+    private(set) var globeMask128: [UInt8] = []
+    private(set) var globeMask64: [UInt8] = []
+    private(set) var globeSegs128: [Int] = []
+    private(set) var globeSegs64: [Int] = []
+    private var presentGlobeLoaded: Bool = false
 
     let dataRootURL: URL
     let flatMaps: [FlatMapItem] = [
@@ -229,15 +236,6 @@ final class GridGlobeDataset {
         self.flagsImage = img
         self.flagsCGImage = cg
 
-        let gData = try Data(contentsOf: resURL.appendingPathComponent("globe_data.json"))
-        let gFile = try dec.decode(PresentGlobeDataFile.self, from: gData)
-        self.globeW = gFile.W
-        self.globeH = gFile.H
-        self.globeSegs128 = gFile.c128
-        self.globeSegs64 = gFile.c64
-        self.globeMask128 = Self.unpackSinglePlane(gFile.mask128, count: gFile.W * gFile.H)
-        self.globeMask64 = Self.unpackSinglePlane(gFile.mask64, count: gFile.W * gFile.H)
-
         // Load high-res 1024x512 RGBA8 present-day terrain, bathymetry, shelf & aridity atlas
         let expectedBytes = 1024 * 512 * 4
         let terrainURL = resURL.appendingPathComponent("present_terrain.bin")
@@ -253,14 +251,46 @@ final class GridGlobeDataset {
         prefetchDriftFrames([0, maxT, max(0, maxT - 1)])
     }
 
+    /// Lazily loads present-day rectilinear grid masks & coastline segments ONLY when entering `.globe` mode!
+    func loadPresentGlobeDataIfNeeded() {
+        guard !presentGlobeLoaded else { return }
+        presentGlobeLoaded = true
+        let dec = JSONDecoder()
+        guard let gData = try? Data(contentsOf: dataRootURL.appendingPathComponent("globe_data.json")),
+              let gFile = try? dec.decode(PresentGlobeDataFile.self, from: gData) else { return }
+        self.globeW = gFile.W
+        self.globeH = gFile.H
+        self.globeSegs128 = gFile.c128
+        self.globeSegs64 = gFile.c64
+        self.globeMask128 = Self.unpackSinglePlane(gFile.mask128, count: gFile.W * gFile.H)
+        self.globeMask64 = Self.unpackSinglePlane(gFile.mask64, count: gFile.W * gFile.H)
+    }
+
     /// Releases CPU-side source arrays once MetalGlobeRenderer has uploaded them into GPU textures & buffers (~4.5 MB saved!).
     func releaseUploadedGPUSources() {
         presentTerrainRGBA.removeAll(keepingCapacity: false)
         borders.removeAll(keepingCapacity: false)
+        releasePresentGlobeSources()
+    }
+
+    func releasePresentGlobeSources() {
         globeMask128.removeAll(keepingCapacity: false)
         globeMask64.removeAll(keepingCapacity: false)
         globeSegs128.removeAll(keepingCapacity: false)
         globeSegs64.removeAll(keepingCapacity: false)
+    }
+
+    /// Instant low-memory response (iOS Memory Warning): keeps ONLY the 2 currently displayed tectonic frames!
+    func purgeTransientCaches(keeping keepFrames: Set<Int>) {
+        cacheLock.lock()
+        let dropKeys = rgbaCache.keys.filter { !keepFrames.contains($0) }
+        for k in dropKeys { rgbaCache.removeValue(forKey: k) }
+        rgbaLRU.removeAll { !keepFrames.contains($0) }
+        cacheLock.unlock()
+
+        decodeLock.lock()
+        planarScratch.removeAll(keepingCapacity: false)
+        decodeLock.unlock()
     }
 
     func prefetchDriftFrames(_ indices: [Int]) {
@@ -299,10 +329,14 @@ final class GridGlobeDataset {
         guard entry.offset >= 0, entry.size > 0, entry.offset + entry.size <= mapped.count else { return nil }
 
         let algo: compression_algorithm = (terrainCodec == 1) ? COMPRESSION_LZ4_RAW : COMPRESSION_LZFSE
-        var decoded = [UInt8](repeating: 0, count: expected)
+        decodeLock.lock()
+        defer { decodeLock.unlock() }
+        if planarScratch.count != expected {
+            planarScratch = [UInt8](repeating: 0, count: expected)
+        }
         let written: Int = mapped.withUnsafeBytes { srcRaw in
             let srcBase = srcRaw.bindMemory(to: UInt8.self).baseAddress!.advanced(by: entry.offset)
-            return decoded.withUnsafeMutableBytes { dstRaw in
+            return planarScratch.withUnsafeMutableBytes { dstRaw in
                 compression_decode_buffer(
                     dstRaw.bindMemory(to: UInt8.self).baseAddress!,
                     expected,
@@ -316,18 +350,26 @@ final class GridGlobeDataset {
         guard written == expected else { return nil }
 
         if terrainCodec == 3 {
-            // De-interleave planar [R..., G..., B..., A...] -> RGBA8 in ~0.01 ms
+            // De-interleave planar [R..., G..., B..., A...] -> RGBA8 in ~0.01 ms with zero intermediate buffer churn
             var rgba = [UInt8](repeating: 0, count: expected)
-            for k in 0..<count {
-                let o = k * 4
-                rgba[o]     = decoded[k]
-                rgba[o + 1] = decoded[count + k]
-                rgba[o + 2] = decoded[count * 2 + k]
-                rgba[o + 3] = decoded[count * 3 + k]
+            planarScratch.withUnsafeBufferPointer { src in
+                rgba.withUnsafeMutableBufferPointer { dst in
+                    guard let s = src.baseAddress, let d = dst.baseAddress else { return }
+                    let sG = s.advanced(by: count)
+                    let sB = s.advanced(by: count * 2)
+                    let sA = s.advanced(by: count * 3)
+                    for k in 0..<count {
+                        let o = k << 2
+                        d[o]     = s[k]
+                        d[o + 1] = sG[k]
+                        d[o + 2] = sB[k]
+                        d[o + 3] = sA[k]
+                    }
+                }
             }
             return rgba
         }
-        return decoded
+        return Array(planarScratch)
     }
 
     private func decodeRawMaskFallback(_ i: Int) -> [UInt8] {

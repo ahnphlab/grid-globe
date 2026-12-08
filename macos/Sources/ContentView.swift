@@ -21,6 +21,7 @@ struct ContentView: View {
 
     var body: some View {
         globeWorkspace
+            .environment(\.crystalGlassStyle, state.glassStyle)
             .preferredColorScheme(state.theme.colorScheme)
             #if os(macOS)
             .toolbar {
@@ -129,6 +130,23 @@ struct ContentView: View {
                     }
                     .help("\(state.l10n.infoTitle) (⌘I)")
 
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            state.glassStyle = (state.glassStyle == .balanced) ? .ultraClear : .balanced
+                        }
+                        PlatformHaptics.alignment()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: state.glassStyle.sfSymbol)
+                                .foregroundStyle(accentColor)
+                            Text(state.glassStyle.shortTitle(state.lang))
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .help(state.l10n.pick("크리스털 글래스 전환: 균형 크리스털 ↔ 초투명 크리스털",
+                                          "Switch Crystal Glass UI: Balanced Crystal ↔ Ultra-Clear Crystal",
+                                          "クリスタルガラス切替：バランス ↔ 超透明"))
+
                     Menu {
                         ForEach(AppLang.allCases) { l in
                             Button { state.lang = l } label: {
@@ -139,6 +157,18 @@ struct ContentView: View {
                             }
                         }
                         Divider()
+                        Menu(state.l10n.pick("크리스털 글래스", "Crystal Glass", "クリスタルガラス")) {
+                            ForEach(CrystalGlassStyle.allCases) { gs in
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.22)) { state.glassStyle = gs }
+                                } label: {
+                                    HStack {
+                                        Label(gs.title(state.lang), systemImage: gs.sfSymbol)
+                                        if state.glassStyle == gs { Image(systemName: "checkmark") }
+                                    }
+                                }
+                            }
+                        }
                         Menu(state.l10n.themeTitle) {
                             themeMenuItem(.system, label: state.l10n.themeSystem)
                             themeMenuItem(.light, label: state.l10n.themeLight)
@@ -159,6 +189,7 @@ struct ContentView: View {
                     .padding(.top, 16)
                     .padding(.bottom, 10)
                     .environment(\.colorScheme, effectiveDark ? .dark : colorScheme)
+                    .environment(\.crystalGlassStyle, state.glassStyle)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .presentationBackgroundInteraction(.enabled(upThrough: .medium))
@@ -167,8 +198,10 @@ struct ContentView: View {
             }
             .sheet(isPresented: $state.showSearch) {
                 CapitalSearchPopover(state: state)
+                    .environment(\.crystalGlassStyle, state.glassStyle)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
+                    .presentationBackground(.ultraThinMaterial)
             }
             #endif
             .sheet(isPresented: $state.showInspector) {
@@ -654,14 +687,13 @@ struct ContentView: View {
                 .font(.callout.monospacedDigit())
                 .lineLimit(1)
                 Button(state.l10n.clearFlags) { state.clearFlags() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, horizontalPadding: 9, verticalPadding: 4))
             }
             .padding(.leading, 12)
             .padding(.trailing, 8)
             .padding(.vertical, 6)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+            .dimensionalFrostedCapsule(palette: activeGlassPalette, isDark: effectiveDark, elevated: false)
         }
     }
 
@@ -673,7 +705,7 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .background(.ultraThinMaterial, in: Capsule())
+                .dimensionalFrostedCapsule(palette: activeGlassPalette, isDark: effectiveDark, elevated: false)
                 .allowsHitTesting(false)
         }
     }
@@ -683,7 +715,7 @@ struct ContentView: View {
     #if os(iOS)
     private func iosTopBar(isCompactPhone: Bool, isFullPad: Bool) -> some View {
         let l10n = state.l10n
-        return HStack(spacing: isCompactPhone ? 6 : 8) {
+        return HStack(spacing: isCompactPhone ? 6 : 7) {
             if isCompactPhone {
                 if state.mode == .drift {
                     Button {
@@ -694,12 +726,8 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "clock.arrow.2.circlepath")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(state.showMobileTimeRail ? Color.white : Color.primary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 6)
-                            .background(state.showMobileTimeRail ? accentColor : Color.primary.opacity(0.08), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: state.showMobileTimeRail, horizontalPadding: 9, verticalPadding: 6))
                 }
 
                 Button {
@@ -710,11 +738,8 @@ struct ContentView: View {
                 } label: {
                     Text(state.mode == .drift ? l10n.pick("대륙", "Drift", "大陸") : l10n.pick("격자", "Globe", "格子"))
                         .font(.system(size: 11.5, weight: .semibold))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.08), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, horizontalPadding: 9, verticalPadding: 6))
 
                 if state.mode == .drift {
                     Button {
@@ -730,27 +755,46 @@ struct ContentView: View {
                                 .font(.system(size: 11.5, weight: .bold))
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(accentColor.opacity(0.22), in: Capsule())
-                        .foregroundStyle(accentColor)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: true, horizontalPadding: 10, verticalPadding: 6))
                 }
 
                 Spacer(minLength: 2)
+
+                // Live 1-tap Crystal Glass Style Switcher (Balanced Crystal <-> Ultra-Clear Crystal)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        state.glassStyle = (state.glassStyle == .balanced) ? .ultraClear : .balanced
+                    }
+                    PlatformHaptics.alignment()
+                } label: {
+                    Image(systemName: state.glassStyle.sfSymbol)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(state.glassStyle == .ultraClear ? Color.white : accentColor)
+                }
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: state.glassStyle == .ultraClear, verticalPadding: 6.5, circular: true))
 
                 Button {
                     state.showSearch.toggle()
                 } label: {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(7)
-                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .font(.system(size: 12.5, weight: .semibold))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, verticalPadding: 6.5, circular: true))
 
                 Menu {
+                    Menu(l10n.pick("크리스털 글래스", "Crystal Glass", "クリスタルガラス")) {
+                        ForEach(CrystalGlassStyle.allCases) { gs in
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.22)) { state.glassStyle = gs }
+                            } label: {
+                                HStack {
+                                    Label(gs.title(state.lang), systemImage: gs.sfSymbol)
+                                    if state.glassStyle == gs { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    }
                     Button { state.exportHighResPNG() } label: {
                         Label(l10n.exportPNG, systemImage: "square.and.arrow.up")
                     }
@@ -797,18 +841,26 @@ struct ContentView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 14, weight: .semibold))
-                        .padding(7)
-                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .padding(6.5)
+                        .crystalPillSurface(palette: activeGlassPalette, isDark: effectiveDark, active: false, glassStyle: state.glassStyle)
                 }
             } else {
-                // UNFOLDED FOLDABLE iPHONE & FULL iPAD TOP BAR
-                Picker("", selection: $state.mode) {
-                    Text(l10n.modeDrift).tag(AppMode.drift)
-                    Text(l10n.modeGlobe).tag(AppMode.globe)
+                // UNFOLDED FOLDABLE iPHONE & FULL iPAD 100% CRYSTAL GLASS TOP BAR
+                HStack(spacing: 3) {
+                    ForEach([AppMode.drift, AppMode.globe], id: \.self) { m in
+                        let active = (state.mode == m)
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) { state.mode = m }
+                            PlatformHaptics.alignment()
+                        } label: {
+                            Text(m == .drift ? l10n.modeDrift : l10n.modeGlobe)
+                                .font(.system(size: 11, weight: active ? .bold : .medium))
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: active, horizontalPadding: isFullPad ? 10 : 8, verticalPadding: 5))
+                    }
                 }
-                .pickerStyle(.segmented)
-                .frame(width: isFullPad ? 200 : 148)
 
                 if state.mode == .drift {
                     Button {
@@ -823,12 +875,8 @@ struct ContentView: View {
                                 .font(.caption.weight(.semibold))
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(accentColor.opacity(0.18), in: Capsule())
-                        .foregroundStyle(accentColor)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: true, horizontalPadding: 10, verticalPadding: 5.5))
 
                     Button {
                         if state.rightPanelTab == .future {
@@ -840,17 +888,20 @@ struct ContentView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: state.futureScenario.isIceAge ? "snowflake" : "thermometer.sun.fill")
-                                .foregroundStyle(state.futureScenario != .present ? Color(hex: state.futureScenario.accentHex) : .primary)
                             if isFullPad {
                                 Text(l10n.pick("미래 기후", "Future", "未来気候"))
                                     .font(.caption.weight(.semibold))
                             }
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(state.rightPanelTab == .future ? Color.primary.opacity(0.14) : Color.primary.opacity(0.06), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CrystalGlassButtonStyle(
+                        palette: activeGlassPalette,
+                        isDark: effectiveDark,
+                        active: state.rightPanelTab == .future,
+                        accentOverride: Color(hex: state.futureScenario.accentHex),
+                        horizontalPadding: 9,
+                        verticalPadding: 5.5
+                    ))
 
                     Button {
                         if state.rightPanelTab == .lineage {
@@ -862,17 +913,20 @@ struct ContentView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "point.3.connected.trianglepath.dotted")
-                                .foregroundStyle(state.rightPanelTab == .lineage ? Color(hex: 0x38BDF8) : .primary)
                             if isFullPad {
                                 Text(l10n.pick("인류 계통", "Lineage", "人類系統"))
                                     .font(.caption.weight(.semibold))
                             }
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(state.rightPanelTab == .lineage ? Color.primary.opacity(0.14) : Color.primary.opacity(0.06), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CrystalGlassButtonStyle(
+                        palette: .sky,
+                        isDark: effectiveDark,
+                        active: state.rightPanelTab == .lineage,
+                        accentOverride: Color(hex: 0x38BDF8),
+                        horizontalPadding: 9,
+                        verticalPadding: 5.5
+                    ))
 
                     Button {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
@@ -881,42 +935,50 @@ struct ContentView: View {
                         PlatformHaptics.alignment()
                     } label: {
                         Image(systemName: "sidebar.right")
-                            .foregroundStyle(state.showCosmicTimeline ? accentColor : .primary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .background(Color.primary.opacity(0.07), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: state.showCosmicTimeline, horizontalPadding: 8, verticalPadding: 5.5))
                 }
 
                 Spacer(minLength: 4)
+
+                // Live Crystal Glass Switcher (Balanced <-> Ultra-Clear)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        state.glassStyle = (state.glassStyle == .balanced) ? .ultraClear : .balanced
+                    }
+                    PlatformHaptics.alignment()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: state.glassStyle.sfSymbol)
+                            .font(.system(size: 11, weight: .semibold))
+                        if isFullPad {
+                            Text(state.glassStyle.shortTitle(state.lang))
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                }
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: state.glassStyle == .ultraClear, horizontalPadding: 9, verticalPadding: 5.5))
 
                 Button {
                     state.showSearch.toggle()
                 } label: {
                     Image(systemName: "magnifyingglass")
-                        .padding(6)
-                        .background(Color.primary.opacity(0.07), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, verticalPadding: 6, circular: true))
 
                 Button {
                     state.exportHighResPNG()
                 } label: {
                     Image(systemName: "square.and.arrow.up")
-                        .padding(6)
-                        .background(Color.primary.opacity(0.07), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, verticalPadding: 6, circular: true))
 
                 Button {
                     state.showInspector = true
                 } label: {
                     Image(systemName: "info.circle")
-                        .padding(6)
-                        .background(Color.primary.opacity(0.07), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, verticalPadding: 6, circular: true))
 
                 Menu {
                     ForEach(AppLang.allCases) { l in
@@ -928,6 +990,18 @@ struct ContentView: View {
                         }
                     }
                     Divider()
+                    Menu(l10n.pick("크리스털 글래스", "Crystal Glass", "クリスタルガラス")) {
+                        ForEach(CrystalGlassStyle.allCases) { gs in
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.22)) { state.glassStyle = gs }
+                            } label: {
+                                HStack {
+                                    Label(gs.title(state.lang), systemImage: gs.sfSymbol)
+                                    if state.glassStyle == gs { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    }
                     Menu(l10n.themeTitle) {
                         themeMenuItem(.system, label: l10n.themeSystem)
                         themeMenuItem(.light, label: l10n.themeLight)
@@ -936,13 +1010,13 @@ struct ContentView: View {
                 } label: {
                     Text(state.lang.badge)
                         .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Color.primary.opacity(0.07), in: Capsule())
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5.5)
+                        .crystalPillSurface(palette: activeGlassPalette, isDark: effectiveDark, active: false, glassStyle: state.glassStyle)
                 }
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 9)
         .padding(.vertical, 6)
         .dimensionalFrostedCapsule(palette: activeGlassPalette, isDark: effectiveDark, elevated: true)
     }
@@ -1026,13 +1100,15 @@ struct ContentView: View {
                 } label: {
                     Image(systemName: state.isPlayingForward ? "pause.fill" : "play.fill")
                         .font(.system(size: 13, weight: .bold))
-                        .frame(width: 34, height: 32)
-                        .background(inSpace ? (effectiveDark ? Color(hex: 0xF472B6) : Color(hex: 0xC2185B))
-                                            : (effectiveDark ? Color.white : Color.black),
-                                    in: Capsule())
-                        .foregroundStyle(inSpace ? Color.white : (effectiveDark ? Color.black : Color.white))
+                        .frame(width: 20, height: 18)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(
+                    palette: inSpace ? .pink : activeGlassPalette,
+                    isDark: effectiveDark,
+                    active: true,
+                    horizontalPadding: 11,
+                    verticalPadding: 7
+                ))
 
                 Button {
                     state.startFromBigBang()
@@ -1040,10 +1116,9 @@ struct ContentView: View {
                 } label: {
                     Image(systemName: "backward.end.fill")
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 30, height: 30)
-                        .background(Color.primary.opacity(0.09), in: Circle())
+                        .frame(width: 16, height: 16)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, verticalPadding: 7, circular: true))
 
                 Button {
                     state.speed = nextSpeed
@@ -1051,11 +1126,8 @@ struct ContentView: View {
                 } label: {
                     Text(state.speed == 0.5 ? "0.5×" : "\(Int(state.speed))×")
                         .font(.system(size: 11.5, weight: .bold).monospacedDigit())
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.09), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, horizontalPadding: 9, verticalPadding: 6))
 
                 if !inSpace {
                     Button {
@@ -1070,11 +1142,8 @@ struct ContentView: View {
                             Text(state.continentStyle.shortLabel(state.lang))
                                 .font(.system(size: 10.5, weight: .semibold))
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.09), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, horizontalPadding: 9, verticalPadding: 6))
                 }
 
                 Spacer(minLength: 2)
@@ -1091,12 +1160,8 @@ struct ContentView: View {
                         Image(systemName: "chevron.up")
                             .font(.system(size: 9.5, weight: .bold))
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(accentColor, in: Capsule())
-                    .foregroundStyle(.white)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: true, horizontalPadding: 12, verticalPadding: 7))
             } else {
                 // Present-day Grid Globe compact controls
                 ForEach(GlobeResolution.allCases) { res in
@@ -1115,12 +1180,8 @@ struct ContentView: View {
                         Text(state.continentStyle.shortLabel(state.lang))
                             .font(.system(size: 11, weight: .semibold))
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(accentColor, in: Capsule())
-                    .foregroundStyle(.white)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: true, horizontalPadding: 10, verticalPadding: 6))
             }
         }
         .padding(.horizontal, 10)
@@ -1192,15 +1253,8 @@ struct ContentView: View {
                         Text(style.shortLabel(lang))
                             .font(.system(size: 11, weight: active ? .bold : .medium))
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4.5)
-                    .background(
-                        active ? accentColor : Color.clear,
-                        in: Capsule()
-                    )
-                    .foregroundStyle(active ? Color.white : Color.primary.opacity(0.86))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: active, horizontalPadding: 9, verticalPadding: 4.5))
                 .help(style.fullLabel(lang))
             }
         }
@@ -1218,13 +1272,13 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Bottom Floating Glass Control Pill
+    // MARK: - Bottom Floating 100% Crystal Glass Control Pill
 
     private var bottomControlPill: some View {
         let l10n = state.l10n
         let inSpace = (state.mode == .drift && state.cosmicScale > 0.35)
         let effectiveDark = (colorScheme == .dark || state.spaceDarkness > 0.55)
-        return HStack(spacing: 8) {
+        return HStack(spacing: 7) {
             if inSpace {
                 Button {
                     state.returnToEarth()
@@ -1232,8 +1286,7 @@ struct ContentView: View {
                     Label(l10n.pick("지구로", "Earth", "地球へ"), systemImage: "globe.asia.australia.fill")
                         .font(.caption.weight(.semibold))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(CrystalGlassButtonStyle(palette: .sky, isDark: effectiveDark, active: false, horizontalPadding: 9, verticalPadding: 5))
                 .help(l10n.pick("지구로 즉시 복귀 (⌘0)", "Return to Earth (⌘0)", "地球へ戻る (⌘0)"))
 
                 Button {
@@ -1245,18 +1298,15 @@ struct ContentView: View {
                           systemImage: state.isPlayingForward ? "pause.fill" : "arrow.down.circle.fill")
                         .font(.caption.weight(.semibold))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(effectiveDark ? Color(hex: 0xF472B6) : Color(hex: 0xC2185B))
-                .foregroundStyle(.white)
-                .controlSize(.small)
+                .buttonStyle(CrystalGlassButtonStyle(palette: .pink, isDark: effectiveDark, active: true, horizontalPadding: 11, verticalPadding: 5.5))
 
                 Button {
                     state.startFromBigBang()
                 } label: {
                     Image(systemName: "backward.end.fill")
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, horizontalPadding: 8, verticalPadding: 5.5))
                 .help(l10n.pick("우주 시작(빅뱅 -13.8 Ga)부터 다시 재생 (⌘R)",
                                 "Restart from the Big Bang (-13.8 Ga) (⌘R)",
                                 "宇宙の始まり（ビッグバン）から再生 (⌘R)"))
@@ -1266,14 +1316,14 @@ struct ContentView: View {
                     else { state.startCosmicRewind() }
                 } label: {
                     Image(systemName: state.cosmicJourney == .rewindToBigBang ? "pause.fill" : "arrow.up.circle")
+                        .font(.system(size: 11.5, weight: .semibold))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: state.cosmicJourney == .rewindToBigBang, horizontalPadding: 8, verticalPadding: 5.5))
                 .help(l10n.pick("우주 끝(태초)으로 거슬러 올라가기", "Rewind outward to Big Bang", "宇宙の果て・太古へ遡る"))
 
-                Divider().frame(height: 16)
+                Divider().frame(height: 16).opacity(0.45)
 
-                HStack(spacing: 2) {
+                HStack(spacing: 3) {
                     ForEach([0.5, 1.0, 2.0, 4.0], id: \.self) { sp in
                         pillToggle(title: sp == 0.5 ? "0.5×" : "\(Int(sp))×", active: state.speed == sp) {
                             state.speed = sp
@@ -1281,7 +1331,7 @@ struct ContentView: View {
                     }
                 }
 
-                Divider().frame(height: 16)
+                Divider().frame(height: 16).opacity(0.45)
 
                 pillIconToggle(title: l10n.pick("라벨", "Labels", "ラベル"),
                                systemImage: "tag",
@@ -1298,25 +1348,22 @@ struct ContentView: View {
                               systemImage: state.isPlayingForward ? "pause.fill" : "play.fill")
                             .font(.caption.weight(.semibold))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(effectiveDark ? .white : .black)
-                    .foregroundStyle(effectiveDark ? .black : .white)
-                    .controlSize(.small)
+                    .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: true, horizontalPadding: 11, verticalPadding: 5.5))
 
                     Button {
                         state.startFromBigBang()
                     } label: {
                         Image(systemName: "backward.end.fill")
+                            .font(.system(size: 11, weight: .semibold))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, horizontalPadding: 8, verticalPadding: 5.5))
                     .help(l10n.pick("우주 시작(빅뱅 -13.8 Ga)부터 다시 재생 (⌘R)",
                                     "Restart from the Big Bang (-13.8 Ga) (⌘R)",
                                     "宇宙の始まり（ビッグバン）から再生 (⌘R)"))
 
-                    Divider().frame(height: 16)
+                    Divider().frame(height: 16).opacity(0.45)
 
-                    HStack(spacing: 2) {
+                    HStack(spacing: 3) {
                         ForEach([0.5, 1.0, 2.0, 4.0], id: \.self) { sp in
                             pillToggle(title: sp == 0.5 ? "0.5×" : "\(Int(sp))×", active: state.speed == sp) {
                                 state.speed = sp
@@ -1324,25 +1371,22 @@ struct ContentView: View {
                         }
                     }
 
-                    Divider().frame(height: 16)
+                    Divider().frame(height: 16).opacity(0.45)
                 } else {
                     HStack(spacing: 3) {
                         ForEach(GlobeResolution.allCases) { res in
                             pillToggle(title: res.label, active: state.globeResolution == res) { state.globeResolution = res }
                         }
                     }
-                    Divider().frame(height: 16)
+                    Divider().frame(height: 16).opacity(0.45)
                     HStack(spacing: 4) {
                         ForEach(GeoCatalog.regions) { reg in
                             Button(reg.name(state.lang)) { state.flyTo(lon: reg.lon, lat: reg.lat) }
-                                .buttonStyle(.plain)
                                 .font(.caption.weight(.medium))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 4)
-                                .background(Color.primary.opacity(0.06), in: Capsule())
+                                .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: false, horizontalPadding: 8, verticalPadding: 4.5))
                         }
                     }
-                    Divider().frame(height: 16)
+                    Divider().frame(height: 16).opacity(0.45)
                 }
 
                 HStack(spacing: 4) {
@@ -1362,10 +1406,10 @@ struct ContentView: View {
                             Image(systemName: state.cloudPreset == .off ? "cloud" : "cloud.fill")
                             Text(l10n.clouds)
                         }
-                        .font(.caption.weight(.medium))
+                        .font(.system(size: 11, weight: state.cloudPreset != .off ? .semibold : .medium))
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(state.cloudPreset != .off ? Color.primary.opacity(0.14) : Color.clear, in: Capsule())
+                        .padding(.vertical, 4.5)
+                        .crystalPillSurface(palette: activeGlassPalette, isDark: effectiveDark, active: state.cloudPreset != .off, glassStyle: state.glassStyle)
                     }
                     #if os(macOS)
                     .menuStyle(.borderlessButton)
@@ -1378,8 +1422,8 @@ struct ContentView: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6.5)
         .dimensionalFrostedCapsule(palette: activeGlassPalette, isDark: effectiveDark, elevated: true)
     }
 
@@ -1395,13 +1439,9 @@ struct ContentView: View {
     private func pillToggle(title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: active ? .semibold : .regular).monospacedDigit())
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .background(active ? Color.primary : Color.clear, in: Capsule())
-                .foregroundStyle(active ? (effectiveDark ? Color.black : Color.white) : Color.primary)
+                .font(.system(size: 11, weight: active ? .bold : .medium).monospacedDigit())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: active, horizontalPadding: 7.5, verticalPadding: 4.5))
     }
 
     private func pillIconToggle(title: String, systemImage: String, active: Bool, action: @escaping () -> Void) -> some View {
@@ -1411,12 +1451,8 @@ struct ContentView: View {
                 Text(title)
             }
             .font(.system(size: 11, weight: active ? .semibold : .medium))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(active ? Color.primary : Color.primary.opacity(0.05), in: Capsule())
-            .foregroundStyle(active ? (effectiveDark ? Color.black : Color.white) : Color.primary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CrystalGlassButtonStyle(palette: activeGlassPalette, isDark: effectiveDark, active: active, horizontalPadding: 8, verticalPadding: 4.5))
     }
 
     private func capitalHoverCard(index i: Int, containerSize: CGSize) -> some View {
@@ -1489,13 +1525,9 @@ private struct GlobeOverlayLabelsView: View {
                                     .foregroundStyle(c.opacity(0.92))
                             }
                         }
-                        .padding(.horizontal, 6.5)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 3.5)
-                        .background(Color(hex: 0x070B16).opacity(0.72), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(c.opacity(lbl.prominent ? 0.55 : 0.28), lineWidth: 0.8)
-                        )
+                        .crystalChip(accent: c, prominent: lbl.prominent, cornerRadius: 7)
                         .opacity(lbl.alpha)
                         .position(x: lbl.position.x + 24, y: lbl.position.y - 16)
                     }
@@ -1528,14 +1560,9 @@ private struct GlobeOverlayLabelsView: View {
                                     }
                                 }
                             }
-                            .padding(.horizontal, lbl.selected ? 7 : 5.5)
+                            .padding(.horizontal, lbl.selected ? 7.5 : 6)
                             .padding(.vertical, lbl.selected ? 3.5 : 2.5)
-                            .background(Color(hex: 0x070B16).opacity(lbl.selected ? 0.88 : 0.72),
-                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(c.opacity(lbl.selected ? 0.90 : 0.42), lineWidth: lbl.selected ? 1.2 : 0.8)
-                            )
+                            .crystalChip(accent: c, prominent: lbl.selected, cornerRadius: 7)
                         }
                         .buttonStyle(.plain)
                         .position(x: lbl.position.x + 22, y: lbl.position.y - 14)
@@ -1572,15 +1599,9 @@ private struct GlobeOverlayLabelsView: View {
                                         .foregroundStyle(c.opacity(0.95))
                                 }
                             }
-                            .padding(.horizontal, (lbl.selected || lbl.isStar) ? 7.5 : 5.5)
+                            .padding(.horizontal, (lbl.selected || lbl.isStar) ? 7.5 : 6)
                             .padding(.vertical, (lbl.selected || lbl.isStar) ? 3.5 : 2.5)
-                            .background(Color(hex: 0x070B16).opacity((lbl.selected || lbl.isStar) ? 0.88 : 0.74),
-                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(c.opacity((lbl.selected || lbl.isStar) ? 0.92 : 0.45),
-                                                  lineWidth: (lbl.selected || lbl.isStar) ? 1.25 : 0.8)
-                            )
+                            .crystalChip(accent: c, prominent: lbl.selected || lbl.isStar, cornerRadius: 7)
                         }
                         .buttonStyle(.plain)
                         .position(x: lbl.position.x + 26, y: lbl.position.y - 16)
